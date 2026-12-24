@@ -1,6 +1,6 @@
 # Practice and games: roadmap, and the design for stage 1
 
-*Status: waiting for Mark's approval. Nothing here is built yet.*
+*Status: Mark approved stage 1 on 2026-12-24. Nothing here is built yet. Later stages each need their own design.*
 
 "Decided" means Mark chose it. "My call" means it was filled in while writing and is open to change.
 
