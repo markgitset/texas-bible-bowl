@@ -152,6 +152,8 @@ PROGRESS    Ch 1 ████  2 ███░  3 ██░░  4 ░░░░ ..
 - **New material follows the learning order across the whole book so far:** every studied chapter's
   headings come before any "what happens", and those before details, then fill in the blank. Within a
   kind, the most recently studied chapter comes first.
+- A chapter's new details stop at the 10 it needs until every studied chapter has its fill in the blank.
+  Otherwise all 1,647 details would come before the first blank.
 - A missed question shows the right answer and its reference, then comes back later in the same
   session, up to twice. Only the first answer counts toward memory.
 - Leaving partway keeps every answer. Coming back the same day picks up where you left off.
@@ -171,13 +173,14 @@ shows a verse from that section instead, so this doesn't hold up the rest of sta
 
 Heading questions start as multiple choice. Once someone has been right twice, they type the chapter.
 
-**Fill in the blank,** for example (Acts 16:31, ESV):
+**Fill in the blank,** for example (Acts 9:43, ESV):
 
-> "Believe in the Lord Jesus, and you will be ______, you and your household."
+> And he stayed in ______ for many days with one Simon, a tanner.
 
 The missing word is a name, place, number or other word from the app's word lists, or a word that
 appears only once in the book. Wrong choices come from the same list and are never another word in that
-verse. A verse with no suitable word is not used.
+verse. A verse with no suitable word is not used. Names for God are never the missing word, because "God"
+and "the Lord" are often equally good answers.
 
 ### Memory
 
@@ -194,9 +197,11 @@ Every remembered item has a level from 0 (new, or just missed) to 5.
   what happens 30%, details 20%, fill in the blank 10% (my call).
 - Headings and what happens count everything in the chapter. Details need 10 strong questions and fill
   in the blank needs 5 strong verses, or all of them if the chapter has fewer.
-- Those targets are set so a season is enough. For Acts they come to 590 items, or about 1,770 right
-  answers, against about 1,800 daily questions between January 1 and the event. Measuring against all
-  1,647 bank questions would mean nobody ever filled a chapter.
+- For Acts those targets come to 590 items. **Daily reviews alone will not fill every chapter.** In a
+  simulated 91 days from January 1, with all of Acts open from the start, someone right 90% of the time
+  made nearly every heading, event and detail target strong, but almost no blanks. At 80%, headings and
+  events were still nearly all strong, but only about a quarter of the details. So what matters most
+  gets learned either way, and **Practice this** covers the rest.
 - **Practice this** starts up to 20 questions from that one chapter. They count toward memory, not
   toward the streak.
 - An adult sees everyone on their account. A child sees only themselves. Nobody else sees any.
@@ -213,7 +218,8 @@ Every remembered item has a level from 0 (new, or just missed) to 5.
 - Quotations are chosen the way the app's Round 1 practice tests choose them, from studied chapters.
 - **Never a quotation whose wording appears more than once** in the year's material, including inside
   another verse. This is a decided exception to the project's rule that repeats are kept; the project
-  notes get updated to say so. Printed Round 1 tests do not change.
+  notes get updated to say so. Printed Round 1 tests follow the same rule. Today they ask a repeated
+  quotation once and accept every verse it appears in.
 - A clock counts up beside the real test's pace: 40 in 25 minutes, or about 38 seconds each. It never
   cuts anyone off.
 - It keeps the score and average time of each run, shown on Progress. It does not affect the daily
@@ -302,5 +308,4 @@ wrong choices are picked within the rules above.
 
 ## Still open
 
-- Should printed Round 1 practice tests also stop using quotations that appear more than once?
 - The children's privacy rule appears to exempt most nonprofits, but someone qualified should confirm it.
