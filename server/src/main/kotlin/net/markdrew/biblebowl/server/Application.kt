@@ -98,6 +98,14 @@ import net.markdrew.biblebowl.server.study.PostgresAnnotationCache
 import net.markdrew.biblebowl.server.study.PostgresPdfCache
 import net.markdrew.biblebowl.server.routes.currentStudySet
 import net.markdrew.biblebowl.server.study.StudyDataRegistry
+import net.markdrew.biblebowl.server.data.InMemoryPracticePins
+import net.markdrew.biblebowl.server.data.PostgresPracticePins
+import net.markdrew.biblebowl.server.data.PracticePins
+import net.markdrew.biblebowl.server.data.PracticeRepository
+import net.markdrew.biblebowl.server.routes.PRACTICE_SWITCH_RATE_LIMIT
+import net.markdrew.biblebowl.server.routes.practicePeopleRoutes
+import net.markdrew.biblebowl.server.security.PRACTICE_AUTH
+import java.time.Clock
 
 fun main() {
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
@@ -108,6 +116,7 @@ fun main() {
     val seasons = db?.let(::PostgresSeasonRepository) ?: InMemorySeasonRepository()
     val congregations = db?.let(::PostgresCongregationRepository) ?: InMemoryCongregationRepository()
     val practice = db?.let(::PostgresPracticeRepository) ?: InMemoryPracticeRepository()
+    val pins = db?.let(::PostgresPracticePins) ?: InMemoryPracticePins()
     val registrations = db?.let { PostgresRegistrationRepository(it, history = practice) }
         ?: InMemoryRegistrationRepository(congregations, history = practice)
     val scores = db?.let(::PostgresScoreRepository) ?: InMemoryScoreRepository()
@@ -140,7 +149,8 @@ fun main() {
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
         module(
             users, questions, esv = esv, study = study, seasons = seasons, pdfCache = pdfCache,
-            congregations = congregations, registrations = registrations, scores = scores,
+            congregations = congregations, practice = practice, pins = pins, registrations = registrations,
+            scores = scores,
             housing = housing,
             tribes = tribes,
             testerIds = testerIds,
@@ -164,7 +174,9 @@ fun Application.module(
     seasons: SeasonRepository = InMemorySeasonRepository(),
     pdfCache: PdfCache? = null,
     congregations: CongregationRepository = InMemoryCongregationRepository(),
-    registrations: RegistrationRepository = InMemoryRegistrationRepository(congregations),
+    practice: PracticeRepository = InMemoryPracticeRepository(),
+    pins: PracticePins = InMemoryPracticePins(),
+    registrations: RegistrationRepository = InMemoryRegistrationRepository(congregations, history = practice),
     scores: ScoreRepository = InMemoryScoreRepository(),
     housing: HousingRepository = InMemoryHousingRepository(),
     tribes: TribeRepository = InMemoryTribeRepository(),
@@ -172,6 +184,7 @@ fun Application.module(
     resets: PasswordResetRepository = InMemoryPasswordResetRepository(),
     studyMaterials: StudyMaterialRepository = InMemoryStudyMaterialRepository(),
     email: EmailService = LogOnlyEmailService(),
+    clock: Clock = Clock.system(TBB_ZONE),
 ) {
     seedAdminFromEnv(users)
 
@@ -216,6 +229,12 @@ fun Application.module(
             verifier(jwt.verifier)
             validate { cred -> cred.subject?.let { JWTPrincipal(cred.payload) } }
         }
+        // A child's device: its token opens that child's practice and is refused everywhere else.
+        jwt(PRACTICE_AUTH) {
+            realm = "texas-bible-bowl"
+            verifier(jwt.practiceVerifier)
+            validate { cred -> cred.subject?.let { JWTPrincipal(cred.payload) } }
+        }
     }
     install(RateLimit) {
         // Both limits key on the original client IP: Fly's proxy terminates the connection, so the
@@ -234,6 +253,11 @@ fun Application.module(
         // /auth/forgot-password sends an outbound email per request.
         register(AUTH_RATE_LIMIT) {
             rateLimiter(limit = 5, refillPeriod = 15.minutes)
+            requestKey { call -> clientIp(call) }
+        }
+        // Switching who is practicing accepts the account password, so guessing has to be slow.
+        register(PRACTICE_SWITCH_RATE_LIMIT) {
+            rateLimiter(limit = 20, refillPeriod = 1.minutes)
             requestKey { call -> clientIp(call) }
         }
     }
@@ -258,6 +282,9 @@ fun Application.module(
         registrationRoutes(users, seasons, congregations, registrations)
         adminRegistrationRoutes(users, seasons, congregations, registrations)
         (registrations as? PeopleRepository)?.let { peopleRoutes(users, seasons, it) }
+        (registrations as? PeopleRepository)?.let {
+            practicePeopleRoutes(users, seasons, it, practice, pins, jwt, clock)
+        }
         seedRoutes(users, congregations, registrations, seasons)
         housingRoutes(users, seasons, congregations, housing)
         tribeRoutes(users, seasons, tribes)

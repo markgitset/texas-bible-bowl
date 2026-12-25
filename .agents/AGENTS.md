@@ -350,6 +350,11 @@ This renders the real pipeline without hitting Crossway.
   `docs/practice-and-games.md`). Anything that writes practice, or merges, erases or deletes a person, calls
   `lockPeople` first, so an answer being saved at that moment can't be lost or outlive an erasure. A person who
   has practiced, or whom an account manages, is never cleaned up when a coach takes them off a roster.
+- **A child's device holds a practice token, not an account token** (`JwtService.issuePractice`): it opens one
+  person's practice and nothing else, and stops working when that person leaves the account. Practice routes that
+  either token may use go in `authenticate(null, PRACTICE_AUTH)` and start with `practiceCaller` and
+  `practicePerson`; everything else stays in a plain `authenticate`, which refuses it. A wrong PIN or password
+  there is 403, never 401: 401 tells the app that the device is signed out.
 - **Password-reset email** (`POST /auth/forgot-password` → 6-digit code): outbound SMTP is
   configured entirely by env vars (`SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`, optional
   `SMTP_PORT`=587 and `SMTP_FROM`=username — fly secrets in prod). Unset → `LogOnlyEmailService`

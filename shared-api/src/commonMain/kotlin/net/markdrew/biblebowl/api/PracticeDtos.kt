@@ -42,3 +42,45 @@ data class FindVerseQuestionDto(
     val chapter: Int,
     val verse: Int,
 )
+
+/** Someone the account may practice as. Screens show only [firstName]. */
+@Serializable
+data class PracticePersonDto(
+    val id: String,
+    val name: String,
+    val firstName: String,
+    /** Null for a child too young for any division. */
+    val division: Division?,
+    /** This is the account's own person. */
+    val isSelf: Boolean,
+    /** On a registration for some season, so they can't be removed here. */
+    val registered: Boolean,
+)
+
+/** The account's people, themselves first. */
+@Serializable
+data class PracticePeopleResponse(val people: List<PracticePersonDto>, val hasPin: Boolean)
+
+/** Adds a child to practice; [birthdate] is ISO-8601. */
+@Serializable
+data class AddPracticePersonRequest(val name: String, val birthdate: String)
+
+/** Sets the 4-digit PIN for switching who is practicing. */
+@Serializable
+data class SetPinRequest(val pin: String)
+
+/**
+ * Proves an adult is changing who practices on a child's device: exactly one of [pin] and the account's [password].
+ * [personId] is who to change to. [newPin] replaces a forgotten PIN, and only the password allows it.
+ */
+@Serializable
+data class SwitchRequest(
+    val pin: String? = null,
+    val password: String? = null,
+    val personId: String? = null,
+    val newPin: String? = null,
+)
+
+/** A [token] that opens [person]'s practice and nothing else. */
+@Serializable
+data class PracticeDeviceResponse(val token: String, val person: PracticePersonDto)

@@ -68,6 +68,8 @@ interface UserRepository {
      * doesn't exist.
      */
     fun linkPerson(userId: String, personId: String)
+    /** Links whichever account was [fromId] to [toId]. Call it after [PeopleRepository.mergePeople]. */
+    fun personMerged(fromId: String, toId: String)
     /**
      * Deletes the account: its email, display name, password, role grants and person link are
      * scrubbed, and it stops resolving through [findById]/[findByEmail]/[search]. The id survives
@@ -211,6 +213,10 @@ class InMemoryUserRepository : UserRepository {
 
     override fun linkPerson(userId: String, personId: String) {
         byId.computeIfPresent(userId) { _, record -> record.copy(personId = personId) }
+    }
+
+    override fun personMerged(fromId: String, toId: String) {
+        byId.replaceAll { _, record -> if (record.personId == fromId) record.copy(personId = toId) else record }
     }
 
     override fun deleteAccount(userId: String): Boolean {

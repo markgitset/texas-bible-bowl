@@ -15,13 +15,16 @@ import net.markdrew.biblebowl.api.MergePeopleResponse
 import net.markdrew.biblebowl.api.MyPeopleResponse
 import net.markdrew.biblebowl.api.PeopleSearchResponse
 import net.markdrew.biblebowl.api.Permission
+import net.markdrew.biblebowl.api.PersonDto
 import net.markdrew.biblebowl.api.PersonRelation
 import net.markdrew.biblebowl.server.data.ClaimCodes
 import net.markdrew.biblebowl.server.data.MergeResult
 import net.markdrew.biblebowl.server.data.PeopleRepository
 import net.markdrew.biblebowl.server.data.PersonClaimResult
 import net.markdrew.biblebowl.server.data.SeasonRepository
+import net.markdrew.biblebowl.server.data.UserRecord
 import net.markdrew.biblebowl.server.data.UserRepository
+import net.markdrew.biblebowl.server.data.isNamed
 import net.markdrew.biblebowl.server.security.currentUser
 import net.markdrew.biblebowl.server.security.requireEventWidePermission
 
@@ -33,6 +36,8 @@ import net.markdrew.biblebowl.server.security.requireEventWidePermission
  *   automatic: an adult person whose email matches the account becomes the account's own identity
  *   (`users.person_id`); anyone else (a child, or an adult with a different email) is managed. Both
  *   set `people.managed_by_user_id`, so `GET /people/mine` returns them either way.
+ * - Claiming also joins whoever the account had already added to practice as the same person, so
+ *   their practice history carries over to the registered person.
  * - `GET /people/mine` lists every person the account is or manages, with their participations.
  *
  * Gated by the registration feature toggle like the rest of the registration area; no window
@@ -63,6 +68,7 @@ fun Route.peopleRoutes(
                     val isSelf = person.isAdult &&
                         person.email?.equals(user.email, ignoreCase = true) == true
                     val relation = if (isSelf) PersonRelation.SELF else PersonRelation.MANAGED
+                    joinAlreadyAdded(user, person, isSelf, users, people)
                     if (isSelf) users.linkPerson(user.id, person.id)
                     call.respond(ClaimPersonResponse(person.copy(relation = relation), relation))
                 }
@@ -112,7 +118,10 @@ fun Route.peopleRoutes(
                 )
             }
             when (val result = people.mergePeople(req.keepId, req.mergeId)) {
-                is MergeResult.Merged -> call.respond(MergePeopleResponse(result.person))
+                is MergeResult.Merged -> {
+                    users.personMerged(req.mergeId, req.keepId)
+                    call.respond(MergePeopleResponse(result.person))
+                }
                 MergeResult.NotFound -> call.respond(
                     HttpStatusCode.NotFound,
                     ApiError("person_not_found", "One of those people doesn't exist (or they're the same person)"),
@@ -126,6 +135,32 @@ fun Route.peopleRoutes(
                     ),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Merges into the just-[claimed] person whoever [user] already had for them: the account's own person when it's a
+ * self-claim, otherwise the children with the same name and birthday. Someone with a registration of their own is
+ * left for a registrar to judge.
+ */
+private fun joinAlreadyAdded(
+    user: UserRecord,
+    claimed: PersonDto,
+    isSelf: Boolean,
+    users: UserRepository,
+    people: PeopleRepository,
+) {
+    val same = if (isSelf) {
+        listOfNotNull(user.personId?.let(people::personWithParticipations))
+    } else {
+        people.peopleManagedBy(user.id)
+            .filter { it.person.id != user.personId && it.person.isNamed(claimed.name, claimed.birthdate) }
+    }
+    for ((person, participations) in same) {
+        if (person.id == claimed.id || participations.isNotEmpty()) continue
+        if (people.mergePeople(keepId = claimed.id, mergeId = person.id) is MergeResult.Merged) {
+            users.personMerged(person.id, claimed.id)
         }
     }
 }

@@ -175,15 +175,24 @@ interface PeopleRepository {
     fun releaseAccount(userId: String)
     /**
      * Adds a person nobody has registered, managed by [managedByUserId]: a child their parent wants to practice.
-     * [birthdate] is ISO-8601. Registration may later produce the same person again; [mergePeople] joins them.
+     * [birthdate] is ISO-8601, or null for an adult. Registration may later produce the same person again; [mergePeople] joins them.
      */
-    fun addPerson(name: String, birthdate: String, managedByUserId: String): PersonDto
+    fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto
     /**
      * Deletes a person and their practice history. False, changing nothing, when there's no such person or they are
      * more than that: on any season's registration, or linked to an account of their own.
      */
     fun removePerson(personId: String): Boolean
 }
+
+private val spaces = Regex("\\s+")
+
+/** This name as it should be stored: no space around it, and single spaces inside. */
+fun String.withSingleSpaces(): String = trim().replace(spaces, " ")
+
+/** True when this is surely someone called [name] born on [birthdate]: spacing and capitals aside, both match. */
+fun PersonDto.isNamed(name: String, birthdate: String?): Boolean = birthdate != null && birthdate == this.birthdate &&
+    name.withSingleSpaces().equals(this.name.withSingleSpaces(), ignoreCase = true)
 
 /**
  * A congregation's registration for one season (unique per congregation+seasonYear), with its
@@ -1030,7 +1039,7 @@ class InMemoryRegistrationRepository(
         }
     }
 
-    override fun addPerson(name: String, birthdate: String, managedByUserId: String): PersonDto = synchronized(lock) {
+    override fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto = synchronized(lock) {
         val person = Contestant(
             UUID.randomUUID().toString(), congregationId = "", name.trim(), birthdate,
             gender = null, firstSeasonYear = null, ownerUserId = managedByUserId,

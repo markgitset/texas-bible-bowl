@@ -192,6 +192,11 @@ class PostgresUserRepository(private val db: Database) : UserRepository {
         cache.remove(userId)
     }
 
+    /** The merge has already moved the link itself, but a cached account would still name the person now gone. */
+    override fun personMerged(fromId: String, toId: String) {
+        cache.values.removeIf { (_, record) -> record.personId == fromId }
+    }
+
     override fun deleteAccount(userId: String): Boolean = transaction(db) {
         val scrubbed = UsersTable.update({ (UsersTable.id eq userId) and live }) {
             it[email] = deletedUserEmail(userId)

@@ -77,16 +77,35 @@ import net.markdrew.biblebowl.server.data.UsersTable
 import net.markdrew.biblebowl.api.EventSiteDto
 import net.markdrew.biblebowl.server.data.DEFAULT_SEASON
 import net.markdrew.biblebowl.server.security.Passwords
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.Executors
-import java.util.concurrent.CountDownLatch
-import java.util.UUID
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.eq
 import org.junit.AfterClass
 import org.jetbrains.exposed.v1.jdbc.deleteAll
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import net.markdrew.biblebowl.api.ClaimPersonRequest
+import net.markdrew.biblebowl.api.MergePeopleRequest
+import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.PracticePeopleResponse
+import net.markdrew.biblebowl.server.data.InMemorySeasonRepository
+import net.markdrew.biblebowl.server.security.JwtService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
+import java.util.UUID
 import java.sql.DriverManager
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -299,6 +318,56 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
             val ruth = assertNotNull(registrations.contestantIdForMember(rostered.id))
             overlapping(write = { practice.startReview(ruth) }, meanwhile = { registrations.deleteMember(rostered.id) })
             assertNotNull(practice.dailySession(ruth, "acts", 500))
+        }
+    }
+
+    @Test
+    fun anAdultsPracticeFollowsThemThroughAClaimAndAMerge() {
+        val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
+        with(stores) {
+            val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+            val open = DEFAULT_SEASON.copy(practiceAccess = PracticeAccess.ON, registrationEnabled = true)
+            val jwt = JwtService(secret = "test-secret")
+            // Signed up before being registered, so there are two of them until they claim the registration.
+            val adult = users.create("val@tbb.org", "Val", null, adult = true, passwordHash = "x", roles = listOf(RoleGrant(Role.ADMIN)))
+            val before = assertNotNull(adult.personId)
+            practice.startReview(before)
+            val church = assertIs<CreateCongregationResult.Created>(congregations.create(
+                CreateCongregationRequest("First Church", "Waco", state = "TX", mailingAddress = "1 Main St", zip = "76701"), adult.id,
+            )).congregation
+            registrations.addGuest(church.id, "2027", UpsertGuestRequest(
+                "Val Volunteer", ShirtSize.AM, gender = Gender.FEMALE, contact = ContactInfoDto(email = "val@tbb.org"),
+            ))
+            val (registered, code) = transaction(db) {
+                PeopleTable.selectAll().where { PeopleTable.name eq "Val Volunteer" }.single()
+                    .let { it[PeopleTable.id] to it[PeopleTable.claimCode] }
+            }
+            testApplication {
+                application {
+                    module(
+                        users, jwt = jwt, seasons = InMemorySeasonRepository(open), congregations = congregations,
+                        practice = practice, registrations = registrations,
+                    )
+                }
+                val api = createClient {
+                    install(ContentNegotiation) { json(json) }
+                    defaultRequest {
+                        contentType(ContentType.Application.Json)
+                        header(HttpHeaders.Authorization, "Bearer ${jwt.issue(adult.id, adult.email)}")
+                    }
+                }
+                suspend fun me() = json.decodeFromString<PracticePeopleResponse>(api.get("/practice/people").bodyAsText()).people.single()
+                assertEquals(before, me().id)
+
+                api.post("/people/claim") { setBody(ClaimPersonRequest(code)) }
+                assertEquals(Triple(registered, true, true), me().let { Triple(it.id, it.isSelf, it.registered) })
+                assertNotNull(practice.dailySession(registered, "acts", 500))
+
+                val corrected = people.addPerson("Valerie Volunteer", null, adult.id).id
+                api.post("/admin/people/merge") { setBody(MergePeopleRequest(keepId = corrected, mergeId = registered)) }
+                assertEquals(corrected to true, me().let { it.id to it.isSelf })
+                assertNotNull(practice.dailySession(corrected, "acts", 500))
+            }
         }
     }
 

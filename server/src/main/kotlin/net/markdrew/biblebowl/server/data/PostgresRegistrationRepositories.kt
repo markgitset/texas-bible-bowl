@@ -272,13 +272,13 @@ class PostgresRegistrationRepository(
         MergeResult.Merged(PersonWithParticipationsDto(survivor.toPersonDto(), participationsOf(keepId)))
     }
 
-    override fun addPerson(name: String, birthdate: String, managedByUserId: String): PersonDto = transaction(db) {
+    override fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto = transaction(db) {
         val personId = UUID.randomUUID().toString()
         PeopleTable.insert {
             it[id] = personId
             it[PeopleTable.name] = name.trim()
-            it[PeopleTable.birthdate] = LocalDate.parse(birthdate)
-            it[isAdult] = false
+            it[PeopleTable.birthdate] = birthdate?.let(LocalDate::parse)
+            it[isAdult] = birthdate == null
             it[claimCode] = freshPersonClaimCode()
             it[PeopleTable.managedByUserId] = managedByUserId
         }
