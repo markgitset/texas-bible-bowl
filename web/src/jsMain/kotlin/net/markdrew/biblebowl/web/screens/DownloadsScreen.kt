@@ -18,6 +18,7 @@ import net.markdrew.biblebowl.api.resolveWithin
 import net.markdrew.biblebowl.api.filePath
 import net.markdrew.biblebowl.api.scopeQueryParams
 import net.markdrew.biblebowl.model.Round
+import net.markdrew.biblebowl.api.PracticeAccess
 import net.markdrew.biblebowl.api.StudySection
 import net.markdrew.biblebowl.generation.quiz.QuizKind
 import net.markdrew.biblebowl.web.Routes
@@ -221,6 +222,7 @@ object DownloadsScreen {
                 "you're studying. Every resource is free, and almost all of it downloads without an " +
                 "account — only the verse decks ask you to sign in.",
         )
+        if (Session.practiceInMenus) practiceCard()
         root.child("div", "row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4") {
             StudySection.entries.forEach { sec ->
                 val start = sec == StudySection.TEXT
@@ -242,6 +244,28 @@ object DownloadsScreen {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /** The way in to practice, above the study sections because it draws on all of them. */
+    private fun practiceCard() {
+        root.child("div", "card border-0 shadow-sm section-card mb-4") {
+            child("div", "card-body d-flex flex-wrap align-items-center gap-3") {
+                child("div", "flex-grow-1") {
+                    child("h5", "card-title mb-1") {
+                        append("Practice")
+                        if (Session.season.practiceAccess != PracticeAccess.ON) {
+                            child("span", "badge text-bg-warning ms-2", "hidden until launch")
+                        }
+                    }
+                    child(
+                        "p", "card-text text-muted small mb-0",
+                        "20 questions a day, chosen for you from the chapters you've studied. It remembers what " +
+                            "you know and brings back what you miss.",
+                    )
+                }
+                child("a", "btn btn-primary", "Practice today") { setAttribute("href", "#${Routes.PRACTICE}") }
             }
         }
     }

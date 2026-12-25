@@ -2,6 +2,8 @@ package net.markdrew.biblebowl.web
 
 import net.markdrew.biblebowl.api.StudySection
 import net.markdrew.biblebowl.generation.quiz.QuizKind
+import net.markdrew.biblebowl.model.ChapterRef
+import net.markdrew.biblebowl.web.screens.label
 
 /**
  * Hash-route strings, kept identical to the Compose app's Routes so existing links from the
@@ -22,6 +24,12 @@ object Routes {
     const val MY_SCORES = "event/my-scores"
     const val SIGN_IN = "signin"
     const val ACCOUNT = "account"
+    const val PRACTICE = "practice"
+    const val PRACTICE_PEOPLE = "practice/people"
+    const val PRACTICE_REVIEW = "practice/review"
+    const val PRACTICE_PROGRESS = "practice/progress"
+    const val PRACTICE_FIND_THE_VERSE = "practice/find-the-verse"
+    const val PRACTICE_CHAPTER = "practice/chapter" // + "/ACT9"
     const val ADMIN_SEASON = "admin/season"
     const val ADMIN_MATERIALS = "admin/materials"
     const val ADMIN_REGISTRATIONS = "admin/registrations"
@@ -58,6 +66,18 @@ val QuizKind.route: String get() = "${Routes.QUIZ}/$slug"
 fun QuizKind.Companion.fromRoute(route: String): QuizKind? =
     route.removePrefix("${Routes.QUIZ}/").takeIf { it != route }?.let { QuizKind.bySlug(it) }
 
+/** Extra practice on [chapter] (`practice/chapter/ACT9`). */
+/** [personId]'s progress, for the adult whose account they are on. */
+fun practiceProgressRoute(personId: String): String = "${Routes.PRACTICE_PROGRESS}?person=$personId"
+
+fun practiceChapterRoute(chapter: ChapterRef): String = "${Routes.PRACTICE_CHAPTER}/${chapter.serialize()}"
+
+/** The season's chapter that [route] practices, or null for any other route. */
+fun practiceChapterOf(route: String): ChapterRef? =
+    Session.studySet.chapterRefs.firstOrNull { practiceChapterRoute(it) == route }
+
+fun isPracticeRoute(route: String): Boolean = route == Routes.PRACTICE || route.startsWith("${Routes.PRACTICE}/")
+
 /**
  * Study-family destinations reached from the hub (`#study`, the app's Study & Practice page);
  * they anchor breadcrumb grouping (Home › Study & Practice › X). The navbar has a single
@@ -87,6 +107,11 @@ fun routeLabel(route: String): String =
     Routes.MY_SCORES -> "My Scores"
     Routes.SIGN_IN -> "Sign In"
     Routes.ACCOUNT -> "Account"
+    Routes.PRACTICE -> "Practice"
+    Routes.PRACTICE_PEOPLE -> "Who's Practicing"
+    Routes.PRACTICE_REVIEW -> "Daily Review"
+    Routes.PRACTICE_PROGRESS -> "Progress"
+    Routes.PRACTICE_FIND_THE_VERSE -> "Find the Verse"
     Routes.ADMIN_SEASON -> "Season Settings"
     Routes.ADMIN_MATERIALS -> "Study Materials"
     Routes.ADMIN_REGISTRATIONS -> "Registrations"
@@ -96,5 +121,5 @@ fun routeLabel(route: String): String =
     Routes.ADMIN_TESTERS -> "Tester IDs"
     Routes.ADMIN_USERS -> "Users"
     Routes.ADMIN_MERGE_PEOPLE -> "Merge People"
-    else -> "Study & Practice"
+    else -> practiceChapterOf(route)?.label() ?: "Study & Practice"
 }
