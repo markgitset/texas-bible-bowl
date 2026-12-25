@@ -47,7 +47,8 @@ internal class FillBlankQuestions(
         ReviewItem(key, PracticeKind.FILL_BLANK, asked.places.map { it.ref.chapterRef }.distinct())
     }
 
-    private fun wordAt(range: IntRange) = studyData.text.substring(range).normalizeWS()
+    /** The word at [range] without any 's, which stays in the verse: only another possessive could fit there. */
+    private fun wordAt(range: IntRange) = studyData.text.substring(range).normalizeWS().replace(possessive, "")
 
     private fun areNames(category: String) = WordList.byToken(category)?.areNames == true
 

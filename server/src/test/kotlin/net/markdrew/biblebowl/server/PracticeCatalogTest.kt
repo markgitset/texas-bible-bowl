@@ -238,6 +238,18 @@ class PracticeCatalogTest {
     }
 
     @Test
+    fun possessivesDontGiveTheAnswerAway() {
+        val boat = inventedStudyService(
+            "possessives",
+            InventedChapter("The Boat" to listOf("They sat in Paul’s boat.", "Barnabas slept.", "Silas rowed.", "Timothy fished.")),
+        )
+        val catalog = runBlocking { PracticeCatalogs(bank).forService(boat) }
+        val name = catalog.askOften("F:${verse(1, 1)}").first { it.answer.startsWith("Paul") }
+        assertEquals("They sat in ______’s boat.", name.prompt)
+        assertEquals(setOf("Paul", "Barnabas", "Silas", "Timothy"), name.choices.toSet())
+    }
+
+    @Test
     fun aVerseWithNothingWorthBlankingIsLeftOut() {
         val keys = catalog().items.map { it.key }
         assertTrue("F:${verse(1, 2)}" !in keys, "every word of it is ordinary")
