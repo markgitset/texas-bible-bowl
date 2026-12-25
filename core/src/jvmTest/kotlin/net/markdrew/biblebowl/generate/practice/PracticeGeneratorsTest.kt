@@ -136,17 +136,13 @@ class PracticeGeneratorsTest {
     }
 
     @Test
-    fun findTheVerseKeyNamesEveryVerseARepeatedClueOccursIn() {
+    fun findTheVerseNeverAsksARepeatedClue() {
         val studyData = genesisChapters()
         val typst = findTheVerseTypst(PracticeTest(Round.FIND_THE_VERSE, studyData.practice(), numQuestions = 50, randomSeed = 3))
         val clue = "The people of the land listened carefully to every word that was spoken to them that day."
-        assertEquals(1, Regex(Regex.escape(clue)).findAll(typst).count(), "a repeated clue is asked once")
-        val key = typst.substringAfter("ANSWER KEY")
-        assertTrue(
-            Regex("""Genesis 1:2\*[\s\S]*?_or_ \*Genesis 2:2\*[\s\S]*?_or_ \*Genesis 3:2\*[\s\S]*?_or_ \*Genesis 4:2""")
-                .containsMatchIn(key),
-            "the key lists all four places",
-        )
+        assertEquals(0, Regex(Regex.escape(clue)).findAll(typst).count(), "a clue found in four verses has no single answer")
+        assertTrue(typst.contains("ANSWER KEY"), "still renders the rest of the test")
+        assertTrue(typst.contains("This is the story told in chapter two of the book."), "clues found once are still asked")
     }
 
     @Test
