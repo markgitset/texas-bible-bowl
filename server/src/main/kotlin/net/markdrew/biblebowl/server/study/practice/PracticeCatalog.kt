@@ -1,0 +1,127 @@
+package net.markdrew.biblebowl.server.study.practice
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import net.markdrew.biblebowl.api.FindVerseQuestionDto
+import net.markdrew.biblebowl.api.PracticeKind
+import net.markdrew.biblebowl.api.PracticeQuestionDto
+import net.markdrew.biblebowl.api.QuestionDto
+import net.markdrew.biblebowl.api.QuestionStatus
+import net.markdrew.biblebowl.generate.practice.uniqueQuotations
+import net.markdrew.biblebowl.generation.review.ReviewItem
+import net.markdrew.biblebowl.model.ChapterRef
+import net.markdrew.biblebowl.model.HeadingEvent
+import net.markdrew.biblebowl.model.HeadingEvents
+import net.markdrew.biblebowl.model.StudyData
+import net.markdrew.biblebowl.model.StudySet
+import net.markdrew.biblebowl.model.bookByCode
+import net.markdrew.biblebowl.model.wordingKey
+import net.markdrew.biblebowl.server.data.QuestionRepository
+import net.markdrew.biblebowl.server.data.QuestionScope
+import net.markdrew.biblebowl.server.study.StudyDataService
+import kotlin.random.Random
+
+/** One kind of question: everything it can ask about, and how to ask it. */
+internal interface QuestionSource {
+    val items: List<ReviewItem>
+    /** A question about [itemKey] for someone who knows it at [level]; null when it isn't one of [items]. */
+    fun question(itemKey: String, level: Int, random: Random): PracticeQuestionDto?
+}
+
+/**
+ * Makes each study set's [PracticeCatalog]. What comes from the text is worked out once per set and kept; the
+ * question bank is read every time, so approving or rejecting a question takes effect at once.
+ */
+class PracticeCatalogs(
+    private val questions: QuestionRepository,
+    private val events: (StudySet) -> List<HeadingEvent> = HeadingEvents::load,
+) {
+    private val mutex = Mutex()
+    private val fromText = mutableMapOf<StudyDataService, TextQuestions>()
+
+    suspend fun forService(service: StudyDataService): PracticeCatalog {
+        val text = mutex.withLock {
+            fromText.getOrPut(service) {
+                val studyData = service.studyData()
+                val verses = PlacedVerses(studyData)
+                TextQuestions(
+                    studyData,
+                    listOf(
+                        HeadingQuestions(studyData),
+                        WhatHappensQuestions(studyData, verses, events(service.studySet)),
+                        FillBlankQuestions(studyData, verses, service.categoryResolution()),
+                    ),
+                )
+            }
+        }
+        val scope = QuestionScope.Ranges(service.studySet.chapterRanges, includeBookWide = false)
+        return PracticeCatalog(text, DetailQuestions(questions.list(QuestionStatus.APPROVED, scope)))
+    }
+}
+
+/** The questions that come from the study text, which never change while the server runs. */
+internal class TextQuestions(studyData: StudyData, val sources: List<QuestionSource>) {
+    val quotations by lazy { uniqueQuotations(studyData) }
+}
+
+/** Everything practice can ask about in one study set. */
+class PracticeCatalog internal constructor(private val text: TextQuestions, details: QuestionSource) {
+
+    private val sources = text.sources + details
+
+    val items: List<ReviewItem> = sources.flatMap { it.items }
+
+    /** A question about [itemKey] for someone at [level]; null when it can no longer be asked. */
+    fun question(itemKey: String, level: Int, random: Random): PracticeQuestionDto? =
+        sources.firstNotNullOfOrNull { it.question(itemKey, level, random) }
+
+    /** Up to [count] quotations, each from a different verse of the chapters up to [through]. */
+    fun findTheVerse(through: ChapterRef, random: Random, count: Int = 10): List<FindVerseQuestionDto> =
+        text.quotations.filter { it.verse.chapterRef <= through }.shuffled(random).distinctBy { it.verse }.take(count).map {
+            FindVerseQuestionDto(
+                // A hash of the words, so that if the text of a verse is ever revised its totals start over.
+                questionKey = "V:${it.verse.absoluteVerse}:${wordingKey(it.text).hashCode().toUInt().toString(16)}",
+                quotation = it.text,
+                bookCode = it.verse.book.name,
+                chapter = it.verse.chapter,
+                verse = it.verse.verse,
+            )
+        }
+}
+
+/** The bank's multiple-choice questions, asked as written. */
+internal class DetailQuestions(approved: List<QuestionDto>) : QuestionSource {
+
+    private val byKey = approved.filter { it.choices.size >= 2 && it.answer in it.choices && it.chapterRef() != null }
+        .associateBy { "D:${it.id}" }
+
+    override val items = byKey.map { (key, question) ->
+        ReviewItem(key, PracticeKind.DETAIL, listOfNotNull(question.chapterRef()))
+    }
+
+    private fun QuestionDto.chapterRef(): ChapterRef? {
+        val book = bookCode?.let(::bookByCode) ?: return null
+        return chapter?.let { ChapterRef(book, it) }
+    }
+
+    override fun question(itemKey: String, level: Int, random: Random): PracticeQuestionDto? {
+        val asked = byKey[itemKey] ?: return null
+        val (last, others) = asked.choices.partition { ofTheAbove.matches(it) }
+        val choices = others.shuffled(random) + last
+        return PracticeQuestionDto(
+            itemKey = itemKey,
+            kind = PracticeKind.DETAIL,
+            questionKey = itemKey,
+            prompt = asked.prompt,
+            choices = choices,
+            correctChoice = choices.indexOf(asked.answer),
+            answer = asked.answer,
+            references = asked.references,
+        )
+    }
+
+    private companion object {
+        /** "All of the above" and its relatives, which only make sense as the last choice. */
+        val ofTheAbove = Regex("""\s*(all|none|both|neither) of (the above|these)\W*""", RegexOption.IGNORE_CASE)
+    }
+}

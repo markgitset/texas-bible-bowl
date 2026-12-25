@@ -48,8 +48,7 @@ data class PlaceQuestion(
      * right or wrong, before the quiz moves on; null otherwise.
      */
     val repeatNote: String?
-        get() = if (!location.isRepeated) null
-        else "This exact wording appears in ${placeLabels.size} places: ${placeLabels.joinToString(" · ")}"
+        get() = repeatNote(placeLabels)
 
     /** The books the answers sit in — the book choices a typed answer offers. */
     val books: List<Book> get() = location.answers.map { it.book }.distinct()
@@ -59,3 +58,8 @@ data class PlaceQuestion(
         if (multiBook) book != null && location.acceptsChapter(ChapterRef(book, chapter))
         else location.answers.any { it.chapter == chapter }
 }
+
+/** The note naming every place a wording occurs ([placeLabels], one per place), or null when there's only one. */
+fun repeatNote(placeLabels: List<String>): String? =
+    if (placeLabels.size < 2) null
+    else "This exact wording appears in ${placeLabels.size} places: ${placeLabels.joinToString(" · ")}"

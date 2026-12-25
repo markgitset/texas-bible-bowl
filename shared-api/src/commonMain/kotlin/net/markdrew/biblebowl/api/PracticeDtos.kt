@@ -32,3 +32,13 @@ data class PracticeQuestionDto(
 /** How one quotation in a finished Find the Verse run went. */
 @Serializable
 data class VerseAnswerDto(val questionKey: String, val correct: Boolean, val elapsedMs: Long)
+
+/** One Find the Verse question. The verse is included because the browser checks the answer itself. */
+@Serializable
+data class FindVerseQuestionDto(
+    val questionKey: String,
+    val quotation: String,
+    val bookCode: String,
+    val chapter: Int,
+    val verse: Int,
+)
