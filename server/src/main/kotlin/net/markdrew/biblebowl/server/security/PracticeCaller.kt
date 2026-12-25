@@ -6,7 +6,8 @@ import io.ktor.server.auth.principal
 import io.ktor.server.response.respond
 import io.ktor.server.routing.RoutingContext
 import net.markdrew.biblebowl.api.ApiError
-import net.markdrew.biblebowl.api.PersonDto
+import net.markdrew.biblebowl.api.PersonRelation
+import net.markdrew.biblebowl.api.PersonWithParticipationsDto
 import net.markdrew.biblebowl.api.PracticeAccess
 import net.markdrew.biblebowl.server.data.PeopleRepository
 import net.markdrew.biblebowl.server.data.SeasonRepository
@@ -49,13 +50,18 @@ suspend fun RoutingContext.practiceCaller(
     return caller.takeIf { requireFeatureEnabled(it.user, open, "Practice") }
 }
 
-/** The person in the path's {id}, if [caller] may practice as them; otherwise responds 404 and returns null. */
-suspend fun RoutingContext.practicePerson(caller: PracticeCaller, people: PeopleRepository): PersonDto? {
+/**
+ * The person in the path's {id}, with their relation to the account, if [caller] may practice as them. Otherwise
+ * responds 404 and returns null.
+ */
+suspend fun RoutingContext.practicePerson(caller: PracticeCaller, people: PeopleRepository): PersonWithParticipationsDto? {
     val id = call.parameters["id"].orEmpty()
     val allowed = caller.devicePersonId?.let { it == id } ?: caller.user.mayPracticeAs(id, people)
-    val person = if (allowed) people.personWithParticipations(id)?.person else null
+    val person = if (allowed) people.personWithParticipations(id) else null
     if (person == null) call.respond(HttpStatusCode.NotFound, personNotFound())
-    return person
+    return person?.relatedAs(if (id == caller.user.personId) PersonRelation.SELF else PersonRelation.MANAGED)
 }
+
+fun PersonWithParticipationsDto.relatedAs(relation: PersonRelation) = copy(person = person.copy(relation = relation))
 
 fun personNotFound() = ApiError("person_not_found", "That person isn't on this account")

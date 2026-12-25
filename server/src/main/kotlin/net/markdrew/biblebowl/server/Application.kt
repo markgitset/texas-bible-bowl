@@ -104,6 +104,9 @@ import net.markdrew.biblebowl.server.data.PracticePins
 import net.markdrew.biblebowl.server.data.PracticeRepository
 import net.markdrew.biblebowl.server.routes.PRACTICE_SWITCH_RATE_LIMIT
 import net.markdrew.biblebowl.server.routes.practicePeopleRoutes
+import net.markdrew.biblebowl.server.routes.practiceRoutes
+import net.markdrew.biblebowl.server.data.RetiredPractice
+import net.markdrew.biblebowl.server.study.practice.PracticeCatalogs
 import net.markdrew.biblebowl.server.security.PRACTICE_AUTH
 import java.time.Clock
 
@@ -262,6 +265,9 @@ fun Application.module(
         }
     }
 
+    val retiredPractice = RetiredPractice(practice) { seasons.currentStudySet().simpleName }
+    launch { retiredPractice.eraseOncePerDay(clock.texasToday().toEpochDay().toInt()) }
+
     routing {
         get("/health") {
             call.respond(
@@ -284,6 +290,10 @@ fun Application.module(
         (registrations as? PeopleRepository)?.let { peopleRoutes(users, seasons, it) }
         (registrations as? PeopleRepository)?.let {
             practicePeopleRoutes(users, seasons, it, practice, pins, jwt, clock)
+            practiceRoutes(
+                users, seasons, it, practice, study, PracticeCatalogs(questions), clock,
+                onRequest = retiredPractice::eraseOncePerDay,
+            )
         }
         seedRoutes(users, congregations, registrations, seasons)
         housingRoutes(users, seasons, congregations, housing)

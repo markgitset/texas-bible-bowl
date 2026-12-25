@@ -84,3 +84,53 @@ data class SwitchRequest(
 /** A [token] that opens [person]'s practice and nothing else. */
 @Serializable
 data class PracticeDeviceResponse(val token: String, val person: PracticePersonDto)
+
+/** Where today's daily review stands. */
+@Serializable
+enum class DailyState { NOT_STARTED, IN_PROGRESS, DONE }
+
+/** What the practice page shows first. [through] is null until someone says how far they have studied. */
+@Serializable
+data class PracticeHomeDto(
+    val person: PracticePersonDto,
+    val through: ChapterDto?,
+    val streak: Int,
+    val daily: DailyState,
+    /** Of the [total] questions in today's review, if it has been started. */
+    val answered: Int,
+    val total: Int,
+)
+
+/** A daily review, or practice on one chapter. [answers] holds right or wrong for each try, by question index. */
+@Serializable
+data class PracticeSessionDto(
+    val id: String,
+    /** Empty when there was nothing to ask, and then it is [completed] already. */
+    val questions: List<PracticeQuestionDto>,
+    val answers: Map<Int, List<Boolean>>,
+    val completed: Boolean,
+)
+
+/** Try number [attempt] at a question, 0 to [MAX_PRACTICE_ATTEMPTS] - 1. Sending the same one again is harmless. */
+@Serializable
+data class PracticeAnswerRequest(val index: Int, val attempt: Int, val correct: Boolean, val elapsedMs: Long)
+
+const val MAX_PRACTICE_ATTEMPTS = 3
+
+@Serializable
+data class PracticeAnswerResponse(val completed: Boolean, val streak: Int)
+
+/** Of the [needed] items of one kind in a chapter, how many have been [started], and how many are [strong]. */
+@Serializable
+data class KindProgressDto(val kind: PracticeKind, val strong: Int, val started: Int, val needed: Int)
+
+@Serializable
+data class ChapterProgressDto(val chapter: ChapterDto, val percent: Int, val kinds: List<KindProgressDto>)
+
+/** A finished Find the Verse run; [date] is ISO-8601. */
+@Serializable
+data class VerseRunDto(val date: String, val total: Int, val right: Int, val elapsedMs: Long)
+
+/** Every chapter of the season in order, and Find the Verse runs newest first. */
+@Serializable
+data class PracticeProgressDto(val chapters: List<ChapterProgressDto>, val verseRuns: List<VerseRunDto>)

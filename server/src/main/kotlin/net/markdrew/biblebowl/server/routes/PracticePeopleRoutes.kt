@@ -38,6 +38,8 @@ import net.markdrew.biblebowl.server.security.Passwords
 import net.markdrew.biblebowl.server.security.personNotFound
 import net.markdrew.biblebowl.server.security.practiceCaller
 import net.markdrew.biblebowl.server.security.practicePerson
+import net.markdrew.biblebowl.server.security.relatedAs
+import net.markdrew.biblebowl.server.texasToday
 import java.time.Clock
 import java.time.LocalDate
 
@@ -64,12 +66,12 @@ fun Route.practicePeopleRoutes(
     val roster = PracticeRoster(users, people)
 
     fun response(user: UserRecord) =
-        PracticePeopleResponse(roster.of(user).map { it.toDto(seasons.current()) }, pins.hasPin(user.id))
+        PracticePeopleResponse(roster.of(user).map { it.toPracticePerson(seasons.current()) }, pins.hasPin(user.id))
 
     /** The person [personId] with a token for a device that may practice only as them; null if not the account's. */
     fun deviceFor(user: UserRecord, personId: String): PracticeDeviceResponse? {
         val person = roster.of(user).find { it.person.id == personId } ?: return null
-        return PracticeDeviceResponse(jwt.issuePractice(user.id, personId), person.toDto(seasons.current()))
+        return PracticeDeviceResponse(jwt.issuePractice(user.id, personId), person.toPracticePerson(seasons.current()))
     }
 
     authenticate {
@@ -95,18 +97,18 @@ fun Route.practicePeopleRoutes(
                 )
             }
             val birthdate = parseIsoDateOrNull(req.birthdate)
-            if (birthdate == null || birthdate < EARLIEST_BIRTHDATE || birthdate > LocalDate.now(clock)) {
+            if (birthdate == null || birthdate < EARLIEST_BIRTHDATE || birthdate > clock.texasToday()) {
                 return@post call.respond(
                     HttpStatusCode.BadRequest,
                     ApiError("invalid_birthdate", "Enter a real birthday"),
                 )
             }
-            call.respond(roster.add(user, name, birthdate.toString()).toDto(seasons.current()))
+            call.respond(roster.add(user, name, birthdate.toString()).toPracticePerson(seasons.current()))
         }
 
         post("/practice/people/{id}/device") {
             val caller = practiceCaller(users, seasons, people) ?: return@post
-            val person = practicePerson(caller, people) ?: return@post
+            val person = practicePerson(caller, people)?.person ?: return@post
             if (!pins.hasPin(caller.user.id)) {
                 return@post call.respond(
                     HttpStatusCode.Conflict,
@@ -119,14 +121,14 @@ fun Route.practicePeopleRoutes(
 
         delete("/practice/people/{id}/history") {
             val caller = practiceCaller(users, seasons, people) ?: return@delete
-            val person = practicePerson(caller, people) ?: return@delete
+            val person = practicePerson(caller, people)?.person ?: return@delete
             practice.erase(person.id)
             call.respond(HttpStatusCode.NoContent)
         }
 
         delete("/practice/people/{id}") {
             val caller = practiceCaller(users, seasons, people) ?: return@delete
-            val person = practicePerson(caller, people) ?: return@delete
+            val person = practicePerson(caller, people)?.person ?: return@delete
             if (person.id == caller.user.personId || !people.removePerson(person.id)) {
                 return@delete call.respond(
                     HttpStatusCode.Conflict,
@@ -225,9 +227,6 @@ private class PracticeRoster(private val users: UserRepository, private val peop
         return listOf(own.relatedAs(PersonRelation.SELF)) + others.map { it.relatedAs(PersonRelation.MANAGED) }
     }
 
-    private fun PersonWithParticipationsDto.relatedAs(relation: PersonRelation) =
-        copy(person = person.copy(relation = relation))
-
     /** The account's own person. Accounts nearly always have one already. */
     private fun ownPerson(user: UserRecord): PersonWithParticipationsDto {
         find(user.personId)?.let { return it }
@@ -249,7 +248,8 @@ private class PracticeRoster(private val users: UserRepository, private val peop
     }
 }
 
-private fun PersonWithParticipationsDto.toDto(season: SeasonDto) = PracticePersonDto(
+/** Someone from [practicePerson] or the account's list, as the practice pages show them. */
+fun PersonWithParticipationsDto.toPracticePerson(season: SeasonDto) = PracticePersonDto(
     id = person.id,
     name = person.name,
     firstName = person.name.trim().substringBefore(' '),
