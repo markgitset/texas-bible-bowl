@@ -87,9 +87,10 @@ object LayoutRevisions {
      * `quotesTypst` — the R4 text-generated practice test. 1 = the corner revision mark; 2 = two-page
      * fit search with unbreakable questions (choices tight under their question) and chapter headings
      * in the answer key; 3 = repeated quotations are asked once (no longer dropped) and the key names
-     * every place.
+     * every place; 5 = a test of a later span of chapters no longer asks quotations from the chapters
+     * before it (4 is taken by pull request 197).
      */
-    const val QUOTES = 3
+    const val QUOTES = 5
 
     /**
      * `eventsTypst` — the R5 text-generated practice test. 1 = the corner revision mark; 2 = two-page
