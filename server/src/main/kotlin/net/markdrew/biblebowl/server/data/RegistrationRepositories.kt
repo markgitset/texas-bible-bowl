@@ -164,6 +164,8 @@ interface PeopleRepository {
      * (the unique person-per-season would break); the registrar resolves that overlap first.
      */
     fun mergePeople(keepId: String, mergeId: String): MergeResult
+    /** Moves [fromId]'s practice, and the devices it's done on, to [toId], leaving them two people. */
+    fun movePractice(fromId: String, toId: String)
     /**
      * Detaches the account [userId] from every person record ahead of its deletion (see
      * [UserRepository.deleteAccount]): it stops being anyone's manager and stops being linked as
@@ -179,8 +181,10 @@ interface PeopleRepository {
      * Null, adding nobody, when that account has been deleted.
      */
     fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto?
-    /** True when [personId] is one of [peopleManagedBy] this account. */
-    fun manages(userId: String, personId: String): Boolean
+    fun person(personId: String): PersonDto?
+    /** The person, if they are one of [peopleManagedBy] this account. */
+    fun managedPerson(userId: String, personId: String): PersonDto?
+    fun manages(userId: String, personId: String): Boolean = managedPerson(userId, personId) != null
     /**
      * Deletes a person and their practice history. False, changing nothing, when there's no such person or they are
      * more than that: on any season's registration, or linked to an account of their own.
@@ -204,7 +208,10 @@ private val spaces = Regex("\\s+")
 fun String.withSingleSpaces(): String = trim().replace(spaces, " ")
 
 /** True when this is surely someone called [name] born on [birthdate]: spacing and capitals aside, both match. */
-fun PersonDto.isNamed(name: String, birthdate: String?): Boolean = birthdate != null && birthdate == this.birthdate &&
+fun PersonDto.isNamed(name: String, birthdate: String?): Boolean =
+    birthdate != null && birthdate == this.birthdate && hasFullName(name)
+
+fun PersonDto.hasFullName(name: String): Boolean =
     name.withSingleSpaces().equals(this.name.withSingleSpaces(), ignoreCase = true)
 
 /**
@@ -1041,6 +1048,8 @@ class InMemoryRegistrationRepository(
         MergeResult.Merged(PersonWithParticipationsDto(personDtoOf(keep), participationsOf(keepId)))
     }
 
+    override fun movePractice(fromId: String, toId: String): Unit = synchronized(lock) { history.merge(toId, fromId) }
+
     override fun releaseAccount(userId: String): Unit = synchronized(lock) {
         // This double keeps no contact details and no self-link on a person, so releasing is just
         // un-managing, plus dropping the people nothing else references.
@@ -1061,8 +1070,10 @@ class InMemoryRegistrationRepository(
         personDtoOf(person)
     }
 
-    override fun manages(userId: String, personId: String): Boolean =
-        synchronized(lock) { contestants[personId]?.ownerUserId == userId }
+    override fun person(personId: String): PersonDto? = synchronized(lock) { contestants[personId]?.let(::personDtoOf) }
+
+    override fun managedPerson(userId: String, personId: String): PersonDto? =
+        synchronized(lock) { contestants[personId]?.takeIf { it.ownerUserId == userId }?.let(::personDtoOf) }
 
     override fun removePerson(personId: String): Boolean = synchronized(lock) {
         if (personId !in contestants || isRegistered(personId)) return false

@@ -274,6 +274,11 @@ class PostgresRegistrationRepository(
         MergeResult.Merged(PersonWithParticipationsDto(survivor.toPersonDto(), participationsOf(keepId)))
     }
 
+    override fun movePractice(fromId: String, toId: String): Unit = transaction(db) {
+        lockPeople(fromId, toId)
+        history.merge(keepId = toId, mergeId = fromId)
+    }
+
     override fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto? = transaction(db) {
         // Held until the person is saved, so the account can't be deleted around them and leave them behind.
         UsersTable.select(UsersTable.id)
@@ -291,9 +296,13 @@ class PostgresRegistrationRepository(
         PeopleTable.selectAll().where { PeopleTable.id eq personId }.single().toPersonDto()
     }
 
-    override fun manages(userId: String, personId: String): Boolean = transaction(db) {
-        PeopleTable.select(PeopleTable.id)
-            .where { (PeopleTable.id eq personId) and (PeopleTable.managedByUserId eq userId) }.any()
+    override fun person(personId: String): PersonDto? = transaction(db) {
+        PeopleTable.selectAll().where { PeopleTable.id eq personId }.singleOrNull()?.toPersonDto()
+    }
+
+    override fun managedPerson(userId: String, personId: String): PersonDto? = transaction(db) {
+        PeopleTable.selectAll().where { (PeopleTable.id eq personId) and (PeopleTable.managedByUserId eq userId) }
+            .singleOrNull()?.toPersonDto()
     }
 
     override fun removePerson(personId: String): Boolean = transaction(db) {

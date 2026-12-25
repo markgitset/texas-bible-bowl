@@ -1,6 +1,7 @@
 package net.markdrew.biblebowl.server
 
 import net.markdrew.biblebowl.api.ClaimPersonResponse
+import net.markdrew.biblebowl.api.ParticipantDto
 import net.markdrew.biblebowl.api.PersonRelation
 import net.markdrew.biblebowl.api.PracticeHomeDto
 import net.markdrew.biblebowl.api.ChapterDto
@@ -382,6 +383,35 @@ class PracticePeopleRoutesTest {
         val me = list(token).people.single()
         assertEquals(true to true, me.isSelf to me.registered)
         assertEquals(ChapterRef(Book.ACT, 9), studied(me.id))
+    }
+
+    @Test
+    fun aTeenRegisteredASecondYearKeepsTheirPractice() = world {
+        val teen = account("teen@tbb.org", "Terry Teen", adult = false)
+        val token = token(teen)
+        list(token) // they have an account before anyone registers them
+        suspend fun claim(entry: ParticipantDto) =
+            send(HttpMethod.Post, "/people/claim", token, ClaimPersonRequest(entry.claimCode)).ok<ClaimPersonResponse>()
+        claim(roster("Terry Teen", assertNotNull(teen.birthdate), season.eventYear - 1))
+        practiced(list(token).people.single().id)
+        assertEquals(PersonRelation.SELF, claim(roster("Terry Teen", assertNotNull(teen.birthdate))).relation)
+        assertEquals(ChapterRef(Book.ACT, 9), studied(list(token).people.single().id))
+    }
+
+    // They changed congregations, and both coaches registered them. The two can't be merged, but practice moves.
+    @Test
+    fun aTeenRegisteredTwiceInOneYearKeepsTheirPractice() = world {
+        val teen = account("teen@tbb.org", "Terry Teen", adult = false)
+        val token = token(teen)
+        list(token)
+        for ((name, congregation) in listOf("Terry Teen" to "First Church", "terry teen" to "Second Church")) {
+            val entry = roster(name, assertNotNull(teen.birthdate), congregation = congregation)
+            send(HttpMethod.Post, "/people/claim", token, ClaimPersonRequest(entry.claimCode)).ok<ClaimPersonResponse>()
+            if (name == "Terry Teen") practiced(list(token).people.single().id)
+        }
+        val (self, other) = list(token).people.sortedByDescending { it.isSelf }
+        assertEquals("terry teen", self.name)
+        assertEquals(ChapterRef(Book.ACT, 9) to null, studied(self.id) to studied(other.id))
     }
 
     @Test

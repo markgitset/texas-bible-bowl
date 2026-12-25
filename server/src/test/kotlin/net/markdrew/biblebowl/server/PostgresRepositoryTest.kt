@@ -113,6 +113,18 @@ import java.util.concurrent.Executors
 import java.util.concurrent.CountDownLatch
 import java.util.UUID
 import java.sql.DriverManager
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
+import java.sql.Connection
+import java.sql.PreparedStatement
+import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicInteger
+import javax.sql.DataSource
+import org.postgresql.ds.PGSimpleDataSource
+import io.ktor.http.HttpStatusCode
+import net.markdrew.biblebowl.api.PracticeAnswerRequest
+import net.markdrew.biblebowl.server.data.SeasonRepository
+import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -212,8 +224,9 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
         }
     }
 
-    override fun practiceStores(): Stores? {
-        if (!available) return null
+    override fun practiceStores(): Stores? = if (available) storesOn(db) else null
+
+    private fun storesOn(db: Database): Stores {
         val practice = PostgresPracticeRepository(db)
         val registrations = PostgresRegistrationRepository(db, history = practice)
         return Stores(
@@ -359,15 +372,16 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
     }
 
     /** Registers a guest whose contact email is "val@tbb.org"; returns their person id and claim code. */
-    private fun Claiming.guest(name: String): Pair<String, String> {
+    private fun Claiming.guest(name: String, year: String = "2027"): Pair<String, String> {
         val church = assertIs<CreateCongregationResult.Created>(stores.congregations.create(
-            CreateCongregationRequest("First Church", "Waco", state = "TX", mailingAddress = "1 Main St", zip = "76701"), adult.id,
+            CreateCongregationRequest("Church $year", "Waco", state = "TX", mailingAddress = "1 Main St", zip = "76701"), adult.id,
         )).congregation
-        stores.registrations.addGuest(church.id, "2027", UpsertGuestRequest(
+        val known = transaction(db) { PeopleTable.selectAll().map { it[PeopleTable.id] } }
+        stores.registrations.addGuest(church.id, year, UpsertGuestRequest(
             name, ShirtSize.AM, gender = Gender.FEMALE, contact = ContactInfoDto(email = "val@tbb.org"),
         ))
         return transaction(db) {
-            PeopleTable.selectAll().where { PeopleTable.name eq name }.single()
+            PeopleTable.selectAll().single { it[PeopleTable.id] !in known }
                 .let { it[PeopleTable.id] to it[PeopleTable.claimCode] }
         }
     }
@@ -388,6 +402,108 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
         api.post("/admin/people/merge") { setBody(MergePeopleRequest(keepId = corrected, mergeId = registered)) }
         assertEquals(corrected to true, people().single().let { it.id to it.isSelf })
         assertNotNull(stores.practice.dailySession(corrected, "acts", 500))
+    }
+
+    // Guests are a new person each season, so an adult claims a new one every year.
+    @Test
+    fun anAdultClaimingTheirNextRegistrationKeepsTheirPractice() = claiming("Val") {
+        val (first, code) = guest("Val Volunteer", "2026")
+        claim(code)
+        stores.practice.startReview(first)
+        val (second, nextCode) = guest("Val Volunteer", "2027")
+        assertEquals(PersonRelation.SELF, claim(nextCode))
+        assertEquals(listOf(second to true), people().map { it.id to it.isSelf })
+        assertNotNull(stores.practice.dailySession(second, "acts", 500))
+    }
+
+    // The same first name under the same email is enough to call them the account holder, but not to merge two records.
+    @Test
+    fun anAdultClaimingUnderAnotherSurnameKeepsBothRecordsAndTheirPractice() = claiming("Val") {
+        val (maiden, code) = guest("Val Miller", "2026")
+        claim(code)
+        stores.practice.startReview(maiden)
+        val (married, nextCode) = guest("Val Volunteer", "2027")
+        assertEquals(PersonRelation.SELF, claim(nextCode))
+        assertEquals(setOf(married to true, maiden to false), people().map { it.id to it.isSelf }.toSet())
+        assertNotNull(stores.practice.dailySession(married, "acts", 500))
+        assertTrue(!stores.practice.hasHistory(maiden))
+    }
+
+    @Test
+    fun approvingOrWithdrawingAQuestionIsNoticed() {
+        if (!available) { println("Postgres not reachable — skipping"); return }
+        val questions = PostgresQuestionRepository(db)
+        val author = PostgresUserRepository(db).create("author@tbb.org", "Author", null, adult = true, passwordHash = "x", roles = emptyList())
+        val request = SubmitQuestionRequest(Round.FACT_FINDER, "Who?", "a", listOf("Acts 1:1"), listOf("a", "b"), "ACT", 1)
+        val question = questions.submit(author.id, null, request, Book.ACT)
+        val before = questions.approvals
+        questions.setStatus(question.id, QuestionStatus.APPROVED)
+        assertEquals(before + 1, questions.approvals)
+        questions.seedApproved(author.id, null, listOf(request))
+        assertEquals(before + 2, questions.approvals)
+    }
+
+    /** Counts trips to the database, which is far enough from the server that each one costs about 45 ms. */
+    @Test
+    fun anAnswerTakesFewTripsToTheDatabase() {
+        if (!available) { println("Postgres not reachable — skipping"); return }
+        val trips = AtomicInteger()
+        val stores = storesOn(Database.connect(countingTrips(trips)))
+        val jwt = JwtService(secret = "test-secret")
+        var seasonReads = 0
+        val season = InMemorySeasonRepository(DEFAULT_SEASON.copy(practiceAccess = PracticeAccess.ON))
+        val seasons = object : SeasonRepository by season {
+            override fun current() = season.current().also { seasonReads++ }
+        }
+        val parent = stores.users.create("val@tbb.org", "Val", null, adult = true, passwordHash = "x", roles = emptyList())
+        val sam = assertNotNull(stores.people.addPerson("Sam", "2015-05-01", parent.id)).id
+        val today = LocalDate.now(TBB_ZONE).toEpochDay().toInt()
+        val question = PracticeQuestionDto("item", PracticeKind.DETAIL, "item", "Who?", listOf("a", "b"), 0, answer = "a")
+        val session = stores.practice.createSession(
+            PracticeSession(UUID.randomUUID().toString(), sam, "acts", today, null, listOf(question, question), emptyMap(), false),
+        )
+        val token = jwt.issuePractice(stores.practice.addDevice(parent.id, sam))
+        testApplication {
+            application {
+                module(
+                    stores.users, jwt = jwt, seasons = seasons, congregations = stores.congregations,
+                    practice = stores.practice, registrations = stores.registrations,
+                )
+            }
+            suspend fun answer(index: Int, attempt: Int) {
+                val status = client.post("/practice/people/me/sessions/${session.id}/answers") {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(PracticeAnswerRequest(index, attempt, false, 1000)))
+                }.status
+                assertEquals(HttpStatusCode.OK, status)
+            }
+            answer(0, 0) // the day's first request also tidies up
+            trips.set(0)
+            seasonReads = 0
+            answer(0, 1)
+            assertTrue(trips.get() in 5..12, "${trips.get()} trips")
+            assertEquals(1, seasonReads)
+        }
+    }
+
+    /** A connection pool of one that adds every statement and commit it sends to [trips]. */
+    private fun countingTrips(trips: AtomicInteger): DataSource {
+        val settings = DbSettings.fromEnv()
+        fun <T : Any> counted(target: Any, type: Class<T>): T = type.cast(
+            Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
+                if (method.name.startsWith("execute") || method.name == "commit") trips.incrementAndGet()
+                val result = try {
+                    method.invoke(target, *args.orEmpty())
+                } catch (e: InvocationTargetException) {
+                    throw e.targetException
+                }
+                if (result is PreparedStatement) counted(result, PreparedStatement::class.java) else result
+            },
+        )
+        return object : PGSimpleDataSource() {
+            override fun getConnection(): Connection = counted(super.getConnection(), Connection::class.java)
+        }.apply { setUrl(settings.jdbcUrl); user = settings.user; password = settings.password }
     }
 
     // A coach may register a child, or a spouse, under the parent's email and without a birthday.

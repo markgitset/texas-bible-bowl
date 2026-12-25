@@ -291,7 +291,7 @@ fun Application.module(
         (registrations as? PeopleRepository)?.let {
             practicePeopleRoutes(users, seasons, it, practice, pins, jwt, clock)
             practiceRoutes(
-                users, seasons, it, practice, study, PracticeCatalogs(questions), clock,
+                users, seasons, it, practice, study, PracticeCatalogs(questions, clock), clock,
                 onRequest = retiredPractice::eraseOncePerDay,
             )
         }

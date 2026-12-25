@@ -120,8 +120,9 @@ data class PracticeAnswerRequest(val index: Int, val attempt: Int, val correct: 
 
 const val MAX_PRACTICE_ATTEMPTS = 3
 
+/** [streak] is worked out only once every question has been answered, so it's null until then. */
 @Serializable
-data class PracticeAnswerResponse(val completed: Boolean, val streak: Int)
+data class PracticeAnswerResponse(val completed: Boolean, val streak: Int?)
 
 /** Of the [needed] items of one kind in a chapter, how many have been [started], and how many are [strong]. */
 @Serializable

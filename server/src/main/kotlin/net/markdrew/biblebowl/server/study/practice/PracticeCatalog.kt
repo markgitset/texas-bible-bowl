@@ -20,6 +20,9 @@ import net.markdrew.biblebowl.model.wordingKey
 import net.markdrew.biblebowl.server.data.QuestionRepository
 import net.markdrew.biblebowl.server.data.QuestionScope
 import net.markdrew.biblebowl.server.study.StudyDataService
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import kotlin.random.Random
 
 /** One kind of question: everything it can ask about, and how to ask it. */
@@ -29,34 +32,45 @@ internal interface QuestionSource {
     fun question(itemKey: String, level: Int, random: Random): PracticeQuestionDto?
 }
 
+/** How long the bank's questions are kept when nothing here has changed them. */
+private val BANK_KEPT_FOR = Duration.ofMinutes(10)
+
 /**
- * Makes each study set's [PracticeCatalog]. What comes from the text is worked out once per set and kept; the
- * question bank is read every time, so approving or rejecting a question takes effect at once.
+ * Makes each study set's [PracticeCatalog]. What comes from the text is worked out once per set and kept. The question
+ * bank is most of a megabyte, so it's kept too, until a question's status changes. In case something other than this
+ * server changed the database, it's read again now and then.
  */
 class PracticeCatalogs(
     private val questions: QuestionRepository,
+    private val clock: Clock,
     private val events: (StudySet) -> List<HeadingEvent> = HeadingEvents::load,
 ) {
     private val mutex = Mutex()
     private val fromText = mutableMapOf<StudyDataService, TextQuestions>()
+    private val kept = mutableMapOf<StudyDataService, Kept>()
 
-    suspend fun forService(service: StudyDataService): PracticeCatalog {
-        val text = mutex.withLock {
-            fromText.getOrPut(service) {
-                val studyData = service.studyData()
-                val verses = PlacedVerses(studyData)
-                TextQuestions(
-                    studyData,
-                    listOf(
-                        HeadingQuestions(studyData),
-                        WhatHappensQuestions(studyData, verses, events(service.studySet)),
-                        FillBlankQuestions(studyData, verses, service.categoryResolution()),
-                    ),
-                )
-            }
+    private class Kept(val approvals: Int, val at: Instant, val catalog: PracticeCatalog)
+
+    suspend fun forService(service: StudyDataService): PracticeCatalog = mutex.withLock {
+        // Noted before reading, so that a change made meanwhile causes another read rather than being missed.
+        val (approvals, now) = questions.approvals to clock.instant()
+        kept[service]?.takeIf { it.approvals == approvals && now < it.at + BANK_KEPT_FOR }?.let { return it.catalog }
+        val text = fromText.getOrPut(service) {
+            val studyData = service.studyData()
+            val verses = PlacedVerses(studyData)
+            TextQuestions(
+                studyData,
+                listOf(
+                    HeadingQuestions(studyData),
+                    WhatHappensQuestions(studyData, verses, events(service.studySet)),
+                    FillBlankQuestions(studyData, verses, service.categoryResolution()),
+                ),
+            )
         }
         val scope = QuestionScope.Ranges(service.studySet.chapterRanges, includeBookWide = false)
-        return PracticeCatalog(text, DetailQuestions(questions.list(QuestionStatus.APPROVED, scope)))
+        val catalog = PracticeCatalog(text, DetailQuestions(questions.list(QuestionStatus.APPROVED, scope)))
+        kept[service] = Kept(approvals, now, catalog)
+        catalog
     }
 }
 

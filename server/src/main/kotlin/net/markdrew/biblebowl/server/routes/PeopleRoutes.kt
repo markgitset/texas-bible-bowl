@@ -26,6 +26,7 @@ import net.markdrew.biblebowl.server.data.PersonClaimResult
 import net.markdrew.biblebowl.server.data.SeasonRepository
 import net.markdrew.biblebowl.server.data.UserRecord
 import net.markdrew.biblebowl.server.data.UserRepository
+import net.markdrew.biblebowl.server.data.hasFullName
 import net.markdrew.biblebowl.server.data.isNamed
 import net.markdrew.biblebowl.server.security.currentUser
 import net.markdrew.biblebowl.server.security.requireEventWidePermission
@@ -157,9 +158,12 @@ private fun isAccountHolder(claimed: PersonDto, user: UserRecord, own: PersonDto
 private fun firstName(name: String) = name.withSingleSpaces().substringBefore(' ')
 
 /**
- * Merges into the just-[claimed] person whoever [user] already had for them: [own], the account's own person, when
- * they are the account holder, otherwise the children with the same name and birthday. Someone with a registration of
- * their own is left for a registrar to judge.
+ * Joins the just-[claimed] person with whoever [user] already had for them: [own], the account's own person, when
+ * they are the account holder, otherwise the children with the same name and birthday.
+ *
+ * Two records that each have a registration are left for a registrar to judge, except the account holder's own when
+ * the full name matches too: an adult is registered as a new person every season. Whatever happens to the records,
+ * the account holder's practice always follows them.
  */
 private fun joinAlreadyAdded(
     user: UserRecord,
@@ -168,12 +172,17 @@ private fun joinAlreadyAdded(
     users: UserRepository,
     people: PeopleRepository,
 ) {
-    val same = listOfNotNull(own) + people.peopleManagedBy(user.id)
-        .filter { it.person.id != user.personId && it.person.isNamed(claimed.name, claimed.birthdate) }
-    for ((person, participations) in same) {
-        if (person.id == claimed.id || participations.isNotEmpty()) continue
-        if (people.mergePeople(keepId = claimed.id, mergeId = person.id) is MergeResult.Merged) {
-            users.personMerged(person.id, claimed.id)
-        }
+    fun merge(person: PersonDto): Boolean {
+        val merged = people.mergePeople(keepId = claimed.id, mergeId = person.id) is MergeResult.Merged
+        if (merged) users.personMerged(person.id, claimed.id)
+        return merged
     }
+    if (own != null && own.person.id != claimed.id) {
+        val mayMerge = own.participations.isEmpty() || own.person.hasFullName(claimed.name)
+        if (!mayMerge || !merge(own.person)) people.movePractice(own.person.id, claimed.id)
+    }
+    people.peopleManagedBy(user.id)
+        .filter { it.person.id != user.personId && it.person.id != claimed.id && it.participations.isEmpty() }
+        .filter { it.person.isNamed(claimed.name, claimed.birthdate) }
+        .forEach { merge(it.person) }
 }

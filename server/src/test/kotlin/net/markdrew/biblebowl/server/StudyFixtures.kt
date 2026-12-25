@@ -15,7 +15,10 @@ import net.markdrew.biblebowl.server.esv.InMemoryEsvCache
 import net.markdrew.biblebowl.server.study.StudyDataService
 import kotlin.time.Duration.Companion.milliseconds
 
-/** One invented chapter: headings, each with the verses under it. Verses are numbered straight through. */
+/**
+ * One invented chapter: headings, each with the verses under it. Verses are numbered straight through. An empty first
+ * heading means that the chapter begins partway through the last chapter's section.
+ */
 internal class InventedChapter(vararg val sections: Pair<String, List<String>>)
 
 /** A study service over invented chapters 1, 2, 3… of Acts, in the format the ESV sends. */
@@ -25,7 +28,7 @@ internal fun inventedStudyService(simpleName: String, vararg chapters: InventedC
         var number = 0
         "${verses.start.absoluteVerse}-${verses.endInclusive.absoluteVerse}" to
             chapter.sections.joinToString("\n\n") { (title, texts) ->
-                "_".repeat(55) + "\n$title\n\n  " + texts.joinToString(" ") { "[${++number}] $it" }
+                (if (title.isEmpty()) "  " else "_".repeat(55) + "\n$title\n\n  ") + texts.joinToString(" ") { "[${++number}] $it" }
             }
     }
     val client = HttpClient(MockEngine { request ->

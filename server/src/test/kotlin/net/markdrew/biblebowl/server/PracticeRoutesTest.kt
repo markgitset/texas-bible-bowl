@@ -27,6 +27,8 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
+import net.markdrew.biblebowl.server.data.PracticeSession
+import kotlin.test.assertNotNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -113,6 +115,31 @@ class PracticeRoutesTest {
         world.clock.now += Duration.ofDays(1)
         through(3)
         assertTrue(daily().questions.flatMap { it.references }.any { it.startsWith("Acts 3") })
+    }
+
+    @Test
+    fun correctingTheChapterReplacesAReviewNobodyHasStarted() = practicing {
+        through(3) // a slip: they've only studied one
+        val mistaken = daily()
+        through(1)
+        assertEquals(DailyState.NOT_STARTED, home().daily)
+        val review = daily()
+        assertNotEquals(mistaken.id, review.id)
+        assertTrue(review.questions.flatMap { it.references }.none { it.startsWith("Acts 2") || it.startsWith("Acts 3") })
+        through(1)
+        assertEquals(review.id, daily().id, "nothing changed")
+        answer(review, 0)
+        through(3)
+        assertEquals(review.id, daily().id, "work already done is kept")
+    }
+
+    @Test
+    fun aDayAlreadyCountedStaysCountedWhenTheChapterMoves() = practicing {
+        through(1)
+        val empty = PracticeSession("empty", id, "acts", today(), null, emptyList(), emptyMap(), completed = true)
+        world.practice.createSession(empty)
+        through(2)
+        assertEquals(DailyState.DONE to 1, home().let { it.daily to it.streak })
     }
 
     // --- the daily review -------------------------------------------------------------------
@@ -242,7 +269,34 @@ class PracticeRoutesTest {
         assertEquals(DailyState.DONE to streakBefore + 1, home().let { it.daily to it.streak })
     }
 
+    @Test
+    fun finishingAfterTheBookChangesStillCountsForThatBook() = practicing {
+        through(3)
+        val review = daily()
+        world.seasons.update(world.season.copy(studySet = "moses"))
+        assertEquals(PracticeAnswerResponse(completed = true, streak = 1), finish(review))
+    }
+
+    @Test
+    fun theStreakIsWorkedOutOnlyWhenEverythingIsAnswered() = practicing {
+        through(3)
+        val review = daily()
+        assertEquals(PracticeAnswerResponse(completed = false, streak = null), with(world) { answer(review, 0, correct = false).ok() })
+        finish(review.copy(answers = mapOf(0 to listOf(false))))
+        assertEquals(PracticeAnswerResponse(completed = true, streak = 1), with(world) { answer(review, 0, attempt = 1).ok() })
+    }
+
     // --- chapter practice ----------------------------------------------------------------------
+
+    @Test
+    fun openingAChapterAgainAndAgainLeavesOnlyTheLast() = practicing {
+        val ids = List(3) { chapter(2).id }
+        assertEquals(listOf(false, false, true), ids.map { world.practice.session(id, it) != null })
+        val used = chapter(1)
+        answer(used, 0)
+        chapter(1)
+        assertNotNull(world.practice.session(id, used.id))
+    }
 
     @Test
     fun chapterPracticeStaysInTheChapterAndOutOfTheStreak() = practicing {

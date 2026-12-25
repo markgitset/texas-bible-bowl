@@ -15,6 +15,12 @@ import net.markdrew.biblebowl.server.data.InMemoryQuestionRepository
 import net.markdrew.biblebowl.server.study.practice.PracticeCatalog
 import net.markdrew.biblebowl.server.study.practice.PracticeCatalogs
 import kotlin.random.Random
+import net.markdrew.biblebowl.api.QuestionDto
+import net.markdrew.biblebowl.server.data.QuestionRepository
+import net.markdrew.biblebowl.server.data.QuestionScope
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -44,7 +50,7 @@ class PracticeCatalogTest {
     private val bank = InMemoryQuestionRepository()
 
     private fun catalog(events: List<HeadingEvent> = emptyList()): PracticeCatalog =
-        runBlocking { PracticeCatalogs(bank) { events }.forService(service) }
+        runBlocking { PracticeCatalogs(bank, Clock.systemUTC()) { events }.forService(service) }
 
     private fun ch(n: Int) = ChapterRef(Book.ACT, n)
     private fun verse(chapter: Int, verse: Int) = VerseRef(Book.ACT, chapter, verse).absoluteVerse
@@ -128,6 +134,33 @@ class PracticeCatalogTest {
         assertEquals("H:${verse(1, 1)}:type", question.questionKey)
     }
 
+    /** "The Crossing" runs on into chapter 2, as two of the headings in Acts run on into the next chapter. */
+    private val crossing = inventedStudyService(
+        "crossing",
+        InventedChapter("The Dock" to listOf("They bought rope."), "The Crossing" to listOf("The ship left at dawn.", "Gulls followed it.")),
+        InventedChapter("" to listOf("At noon the sail tore."), "The Shore" to listOf("They walked to the inn.")),
+        InventedChapter("The Inn" to listOf("Supper was cold.")),
+        InventedChapter("The Road" to listOf("It rained.")),
+        InventedChapter("The Gate" to listOf("It was shut.")),
+    )
+
+    @Test
+    fun aHeadingThatRunsIntoTheNextChapterNeverOffersThatChapterAsWrong() {
+        val catalog = runBlocking { PracticeCatalogs(bank, Clock.systemUTC()).forService(crossing) }
+        for (question in catalog.askOften("H:${verse(1, 2)}")) {
+            assertEquals("Chapter 1", question.right())
+            assertEquals(listOf("Chapter 1", "Chapter 3", "Chapter 4", "Chapter 5"), question.choices)
+        }
+    }
+
+    // Someone who has studied only the first chapter is asked about this heading.
+    @Test
+    fun whatHappensShowsOnlyVersesFromTheChapterTheHeadingBeginsIn() {
+        val catalog = runBlocking { PracticeCatalogs(bank, Clock.systemUTC()) { emptyList() }.forService(crossing) }
+        val prompts = catalog.askOften("W:${verse(1, 2)}").map { it.prompt }.toSet()
+        assertEquals(setOf("The ship left at dawn.", "Gulls followed it."), prompts)
+    }
+
     // --- what happens ----------------------------------------------------------------
 
     @Test
@@ -196,14 +229,36 @@ class PracticeCatalogTest {
     }
 
     @Test
-    fun theBankIsReadEachTime() {
-        val catalogs = PracticeCatalogs(bank) { emptyList() }
+    fun aStatusChangeTakesEffectAtOnce() {
+        val catalogs = PracticeCatalogs(bank, Clock.systemUTC()) { emptyList() }
         val id = submit("Who?")
         assertTrue(runBlocking { catalogs.forService(service) }.items.any { it.key == "D:$id" })
         bank.setStatus(id, QuestionStatus.REJECTED)
         val after = runBlocking { catalogs.forService(service) }
         assertTrue(after.items.none { it.key == "D:$id" })
         assertNull(after.question("D:$id", 0, Random(0)))
+    }
+
+    @Test
+    fun theBankIsReadAgainOnlyWhenItMayHaveChanged() {
+        var reads = 0
+        val counted = object : QuestionRepository by bank {
+            override fun list(status: QuestionStatus?, scope: QuestionScope, roundType: Round?, limit: Int?): List<QuestionDto> {
+                reads++
+                return bank.list(status, scope, roundType, limit)
+            }
+        }
+        val clock = MovingClock(Instant.EPOCH)
+        val catalogs = PracticeCatalogs(counted, clock) { emptyList() }
+        fun readsAfter(times: Int) = repeat(times) { runBlocking { catalogs.forService(service) } }.let { reads }
+        submit("Who?")
+        assertEquals(1, readsAfter(5))
+        submit("Who else?")
+        assertEquals(2, readsAfter(5))
+        clock.now += Duration.ofMinutes(9)
+        assertEquals(2, readsAfter(5))
+        clock.now += Duration.ofMinutes(2)
+        assertEquals(3, readsAfter(5), "in case something else changed the database")
     }
 
     // --- fill in the blank -------------------------------------------------------------
@@ -243,7 +298,7 @@ class PracticeCatalogTest {
             "possessives",
             InventedChapter("The Boat" to listOf("They sat in Paul’s boat.", "Barnabas slept.", "Silas rowed.", "Timothy fished.")),
         )
-        val catalog = runBlocking { PracticeCatalogs(bank).forService(boat) }
+        val catalog = runBlocking { PracticeCatalogs(bank, Clock.systemUTC()).forService(boat) }
         val name = catalog.askOften("F:${verse(1, 1)}").first { it.answer.startsWith("Paul") }
         assertEquals("They sat in ______’s boat.", name.prompt)
         assertEquals(setOf("Paul", "Barnabas", "Silas", "Timothy"), name.choices.toSet())

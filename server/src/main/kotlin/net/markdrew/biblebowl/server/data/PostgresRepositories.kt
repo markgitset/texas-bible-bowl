@@ -39,6 +39,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 private val json = Json { ignoreUnknownKeys = true }
 private val stringListSerializer = ListSerializer(String.serializer())
@@ -393,6 +394,9 @@ class PostgresUserRepository(private val db: Database) : UserRepository {
 
 class PostgresQuestionRepository(private val db: Database) : QuestionRepository {
 
+    private val approvalCount = AtomicInteger()
+    override val approvals: Int get() = approvalCount.get()
+
     override fun submit(authorId: String, authorName: String?, req: SubmitQuestionRequest, book: Book): QuestionDto =
         transaction(db) {
             val questionId = UUID.randomUUID().toString()
@@ -496,7 +500,7 @@ class PostgresQuestionRepository(private val db: Database) : QuestionRepository 
             it[QuestionsTable.status] = status.name
         }
         if (updated == 0) null else fetchDto(id)
-    }
+    }.also { approvalCount.incrementAndGet() } // once it's committed, so nobody reads the old one again
 
     override fun vote(id: String, userId: String): QuestionDto? = transaction(db) {
         val exists = QuestionsTable.selectAll().where { QuestionsTable.id eq id }.any()
@@ -529,7 +533,7 @@ class PostgresQuestionRepository(private val db: Database) : QuestionRepository 
                 this[QuestionsTable.status] = QuestionStatus.APPROVED.name
                 this[QuestionsTable.authorId] = authorId
             }.size
-        }
+        }.also { approvalCount.incrementAndGet() }
 
     /** One question as a DTO in a fixed three statements (row, vote count, author name); null if absent. */
     private fun fetchDto(id: String): QuestionDto? {

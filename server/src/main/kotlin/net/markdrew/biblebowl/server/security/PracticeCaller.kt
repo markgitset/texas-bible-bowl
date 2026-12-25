@@ -8,23 +8,34 @@ import io.ktor.server.auth.principal
 import io.ktor.server.response.respond
 import io.ktor.server.routing.RoutingContext
 import net.markdrew.biblebowl.api.ApiError
+import net.markdrew.biblebowl.api.PersonDto
 import net.markdrew.biblebowl.api.PersonRelation
 import net.markdrew.biblebowl.api.PersonWithParticipationsDto
 import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.server.data.PeopleRepository
 import net.markdrew.biblebowl.server.data.SeasonRepository
 import net.markdrew.biblebowl.server.data.UserRecord
 import net.markdrew.biblebowl.server.data.UserRepository
 
 /**
- * Who is asking for practice: the account [user] itself, or, when [devicePersonId] is set, a device that may open
- * only that person's practice.
+ * Who is asking for practice, in the current [season]: the account [user] itself, or, when [devicePerson] is set, a
+ * device that may open only that person's practice.
+ *
+ * The season and the person come along because every answer a child gives goes through here, and the database is far
+ * enough away that reading them twice can be felt.
  */
-class PracticeCaller(val user: UserRecord, val deviceId: String? = null, val devicePersonId: String? = null)
+class PracticeCaller(
+    val user: UserRecord,
+    val season: SeasonDto,
+    val deviceId: String? = null,
+    val devicePerson: PersonDto? = null,
+)
 
-/** True when [personId] is this account's own person or one it manages. */
-fun UserRecord.mayPracticeAs(personId: String, people: PeopleRepository): Boolean =
-    personId == this.personId || people.manages(id, personId)
+/** The person [personId], with their relation to this account, if it may practice as them: its own person, or one it manages. */
+private fun UserRecord.practicingAs(personId: String, people: PeopleRepository): PersonDto? =
+    if (personId == this.personId) people.person(personId)?.copy(relation = PersonRelation.SELF)
+    else people.managedPerson(id, personId)?.copy(relation = PersonRelation.MANAGED)
 
 /**
  * The caller of a practice endpoint, from either kind of token. Responds itself and returns null when refused: 401
@@ -39,18 +50,19 @@ suspend fun RoutingContext.practiceCaller(
 ): PracticeCaller? {
     val token = call.principal<JWTPrincipal>(PRACTICE_AUTH)
     val caller = if (token == null) {
-        PracticeCaller(currentUser(users) ?: return null)
+        PracticeCaller(currentUser(users) ?: return null, seasons.current())
     } else {
         val deviceId = token.subject
         val device = deviceId?.let(practice::device)
         val user = device?.let { users.findById(it.userId) }
-        if (user == null || !user.mayPracticeAs(device.personId, people)) {
+        val person = user?.practicingAs(device.personId, people)
+        if (person == null) {
             call.respond(HttpStatusCode.Unauthorized, ApiError("unauthorized", "Not authenticated"))
             return null
         }
-        PracticeCaller(user, deviceId, device.personId)
+        PracticeCaller(user, seasons.current(), deviceId, person)
     }
-    val open = seasons.current().practiceAccess != PracticeAccess.OFF
+    val open = caller.season.practiceAccess != PracticeAccess.OFF
     return caller.takeIf { requireFeatureEnabled(it.user, open, "Practice") }
 }
 
@@ -59,14 +71,14 @@ suspend fun RoutingContext.practiceCaller(
  * responds 404 and returns null. A child's device may say [PRACTICE_DEVICE_PERSON] for whoever it belongs to, and
  * should: the id changes when two records of the same person are merged.
  */
-suspend fun RoutingContext.practicePerson(caller: PracticeCaller, people: PeopleRepository): PersonWithParticipationsDto? {
+suspend fun RoutingContext.practicePerson(caller: PracticeCaller, people: PeopleRepository): PersonDto? {
     val asked = call.parameters["id"].orEmpty()
-    val own = caller.devicePersonId
-    val id = if (own != null && asked == PRACTICE_DEVICE_PERSON) own else asked
-    val allowed = if (own != null) id == own else caller.user.mayPracticeAs(id, people)
-    val person = if (allowed) people.personWithParticipations(id) else null
+    val own = caller.devicePerson
+    val person =
+        if (own != null) own.takeIf { asked == PRACTICE_DEVICE_PERSON || asked == it.id }
+        else caller.user.practicingAs(asked, people)
     if (person == null) call.respond(HttpStatusCode.NotFound, personNotFound())
-    return person?.relatedAs(if (id == caller.user.personId) PersonRelation.SELF else PersonRelation.MANAGED)
+    return person
 }
 
 fun PersonWithParticipationsDto.relatedAs(relation: PersonRelation) = copy(person = person.copy(relation = relation))

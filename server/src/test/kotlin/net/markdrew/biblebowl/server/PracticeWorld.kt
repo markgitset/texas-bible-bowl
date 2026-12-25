@@ -52,6 +52,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -130,9 +131,14 @@ internal class PracticeWorld(
     }
 
     /** A coach enters a contestant; returns their roster entry, which has the claim code. */
-    fun roster(name: String, birthdate: String, year: Int = season.eventYear): ParticipantDto {
-        val coach = account("coach-$name-$year@tbb.org", "Coach", Role.COACH)
-        val request = CreateCongregationRequest("Church of $name $year", "Waco", "TX", mailingAddress = "1 Main St", zip = "76701")
+    fun roster(
+        name: String,
+        birthdate: String,
+        year: Int = season.eventYear,
+        congregation: String = "Church of $name $year",
+    ): ParticipantDto {
+        val coach = account("coach-${UUID.randomUUID()}@tbb.org", "Coach", Role.COACH)
+        val request = CreateCongregationRequest(congregation, "Waco", "TX", mailingAddress = "1 Main St", zip = "76701")
         val congregation = (congregations.create(request, coach.id) as CreateCongregationResult.Created).congregation
         val team = assertNotNull(people.addTeam(congregation.id, year.toString(), "Team A"))
         val entry = UpsertRosterEntryRequest(name, birthdate = birthdate, shirtSize = ShirtSize.YL, gender = Gender.MALE)

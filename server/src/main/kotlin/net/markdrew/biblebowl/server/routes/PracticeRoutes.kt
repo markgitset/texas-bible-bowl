@@ -16,7 +16,7 @@ import net.markdrew.biblebowl.api.ChapterProgressDto
 import net.markdrew.biblebowl.api.DailyState
 import net.markdrew.biblebowl.api.FindVerseRunRequest
 import net.markdrew.biblebowl.api.KindProgressDto
-import net.markdrew.biblebowl.api.MAX_PRACTICE_ATTEMPTS
+import net.markdrew.biblebowl.api.PersonDto
 import net.markdrew.biblebowl.api.PersonWithParticipationsDto
 import net.markdrew.biblebowl.api.PracticeAnswerRequest
 import net.markdrew.biblebowl.api.PracticeAnswerResponse
@@ -24,6 +24,7 @@ import net.markdrew.biblebowl.api.PracticeHomeDto
 import net.markdrew.biblebowl.api.PracticeProgressDto
 import net.markdrew.biblebowl.api.PracticeQuestionDto
 import net.markdrew.biblebowl.api.PracticeSessionDto
+import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.api.VerseRunDto
 import net.markdrew.biblebowl.api.division
 import net.markdrew.biblebowl.generation.review.ChapterProgress
@@ -84,12 +85,13 @@ fun Route.practiceRoutes(
     fun streak(personId: String, set: StudySet): Int =
         practiceStreak(practice.completedDays(personId, set.simpleName), today())
 
-    fun home(person: PersonWithParticipationsDto): PracticeHomeDto {
-        val set = seasons.currentStudySet()
-        val id = person.person.id
+    fun home(who: Who): PracticeHomeDto {
+        val (id, set) = who.id to who.set
+        // Read afresh, because whether they're registered matters here and nowhere else.
+        val participations = people.personWithParticipations(id)?.participations.orEmpty()
         val daily = practice.dailySession(id, set.simpleName, today())
         return PracticeHomeDto(
-            person = person.toPracticePerson(seasons.current()),
+            person = PersonWithParticipationsDto(who.person, participations).toPracticePerson(who.season),
             through = practice.studiedThrough(id, set.simpleName)?.toDto(),
             streak = streak(id, set),
             daily = when {
@@ -102,15 +104,15 @@ fun Route.practiceRoutes(
         )
     }
 
-    suspend fun RoutingContext.person(): PersonWithParticipationsDto? {
+    suspend fun RoutingContext.who(): Who? {
         val caller = practiceCaller(users, seasons, people, practice) ?: return null
         onRequest(today())
-        return practicePerson(caller, people)
+        return practicePerson(caller, people)?.let { Who(it, caller.season) }
     }
 
     /** How far they have studied; responds 409 and returns null when nobody has said. */
-    suspend fun RoutingContext.studiedThrough(personId: String, set: StudySet): ChapterRef? {
-        val through = practice.studiedThrough(personId, set.simpleName)
+    suspend fun RoutingContext.studiedThrough(who: Who): ChapterRef? {
+        val through = practice.studiedThrough(who.id, who.set.simpleName)
         if (through == null) {
             call.respond(
                 HttpStatusCode.Conflict,
@@ -122,20 +124,19 @@ fun Route.practiceRoutes(
 
     /** Chooses questions with [choose], and saves them as a new session. */
     fun start(
-        personId: String,
-        set: StudySet,
+        who: Who,
         catalog: PracticeCatalog,
         chapter: ChapterRef?,
         choose: (List<ReviewItem>, Map<String, MemoryState>, today: Int, Random) -> List<ReviewItem>,
     ): PracticeSession {
-        val memory = practice.memory(personId, set.simpleName)
+        val memory = practice.memory(who.id, who.set.simpleName)
         val questions: List<PracticeQuestionDto> = choose(catalog.items, memory, today(), Random)
             .mapNotNull { catalog.question(it.key, memory[it.key]?.level ?: 0, Random) }
         return practice.createSession(
             PracticeSession(
                 id = UUID.randomUUID().toString(),
-                personId = personId,
-                studySet = set.simpleName,
+                personId = who.id,
+                studySet = who.set.simpleName,
                 day = today(),
                 chapter = chapter,
                 questions = questions,
@@ -148,26 +149,28 @@ fun Route.practiceRoutes(
     authenticate(null, PRACTICE_AUTH) {
         route("/practice/people/{id}") {
             get {
-                val person = person() ?: return@get
-                call.respond(home(person))
+                val who = who() ?: return@get
+                call.respond(home(who))
             }
 
             put("/through") {
-                val person = person() ?: return@put
-                val set = seasons.currentStudySet()
-                val through = receiveChapter(set) ?: return@put
-                practice.setStudiedThrough(person.person.id, set.simpleName, through)
-                call.respond(home(person))
+                val who = who() ?: return@put
+                val set = who.set.simpleName
+                val through = receiveChapter(who.set) ?: return@put
+                if (practice.studiedThrough(who.id, set) != through) {
+                    practice.setStudiedThrough(who.id, set, through)
+                    practice.dropUnstartedReview(who.id, set, today()) // its questions went by the chapter before
+                }
+                call.respond(home(who))
             }
 
             /** Today's review: the one already started, if there is one. */
             post("/daily") {
-                val id = person()?.person?.id ?: return@post
-                val set = seasons.currentStudySet()
-                practice.dailySession(id, set.simpleName, today())?.let { return@post call.respond(it.toDto()) }
-                val through = studiedThrough(id, set) ?: return@post
-                val catalog = practiceCatalog(study, catalogs, set) ?: return@post
-                val review = start(id, set, catalog, chapter = null) { items, memory, today, random ->
+                val who = who() ?: return@post
+                practice.dailySession(who.id, who.set.simpleName, today())?.let { return@post call.respond(it.toDto()) }
+                val through = studiedThrough(who) ?: return@post
+                val catalog = practiceCatalog(study, catalogs, who.set) ?: return@post
+                val review = start(who, catalog, chapter = null) { items, memory, today, random ->
                     chooseReview(items, memory, through, today, random)
                 }
                 call.respond(review.toDto())
@@ -175,65 +178,51 @@ fun Route.practiceRoutes(
 
             /** Extra practice on one chapter, as often as they like. */
             post("/chapter") {
-                val id = person()?.person?.id ?: return@post
-                val set = seasons.currentStudySet()
-                val chapter = receiveChapter(set) ?: return@post
-                val catalog = practiceCatalog(study, catalogs, set) ?: return@post
-                val session = start(id, set, catalog, chapter) { items, memory, today, random ->
+                val who = who() ?: return@post
+                val chapter = receiveChapter(who.set) ?: return@post
+                val catalog = practiceCatalog(study, catalogs, who.set) ?: return@post
+                val session = start(who, catalog, chapter) { items, memory, today, random ->
                     chooseChapterPractice(items, memory, chapter, today, random)
                 }
                 call.respond(session.toDto())
             }
 
             post("/sessions/{sessionId}/answers") {
-                val person = person()?.person ?: return@post
+                val who = who() ?: return@post
                 val req = call.receive<PracticeAnswerRequest>()
-                val session = practice.session(person.id, call.parameters["sessionId"].orEmpty())
-                    ?: return@post call.respond(
-                        HttpStatusCode.NotFound,
-                        ApiError("session_not_found", "That practice isn't there any more"),
-                    )
-                // A review started before midnight may be finished after it.
-                if (session.day < today() - 1) {
-                    return@post call.respond(
-                        HttpStatusCode.Conflict,
-                        ApiError("session_expired", "That practice was from an earlier day. Start today's instead."),
-                    )
-                }
-                if (req.index !in session.questions.indices || req.attempt !in 0 until MAX_PRACTICE_ATTEMPTS) {
-                    return@post call.respond(
-                        HttpStatusCode.BadRequest,
-                        ApiError("invalid_answer", "There's no such question or try"),
-                    )
-                }
-                val outcome = practice.recordAnswer(
-                    person.id, session.id, req.index, req.attempt, req.correct,
-                    req.elapsedMs.coerceIn(0, MAX_ELAPSED_MS), person.division(seasons.current()), today(),
+                // Everything about the session is checked in there, in one trip to the store.
+                val result = practice.recordAnswer(
+                    who.id, call.parameters["sessionId"].orEmpty(), req.index, req.attempt, req.correct,
+                    req.elapsedMs.coerceIn(0, MAX_ELAPSED_MS), who.person.division(who.season), today(),
                 )
-                if (outcome == AnswerOutcome.OUT_OF_ORDER) {
-                    return@post call.respond(
-                        HttpStatusCode.Conflict,
-                        ApiError("out_of_order", "An earlier try at that question hasn't arrived"),
-                    )
+                val refusal = when (result.outcome) {
+                    AnswerOutcome.RECORDED, AnswerOutcome.ALREADY_RECORDED -> null
+                    AnswerOutcome.NO_SESSION ->
+                        HttpStatusCode.NotFound to ApiError("session_not_found", "That practice isn't there any more")
+                    AnswerOutcome.EXPIRED -> HttpStatusCode.Conflict to
+                        ApiError("session_expired", "That practice was from an earlier day. Start today's instead.")
+                    AnswerOutcome.NO_QUESTION ->
+                        HttpStatusCode.BadRequest to ApiError("invalid_answer", "There's no such question or try")
+                    AnswerOutcome.OUT_OF_ORDER ->
+                        HttpStatusCode.Conflict to ApiError("out_of_order", "An earlier try at that question hasn't arrived")
                 }
-                val completed = practice.session(person.id, session.id)?.completed == true
-                call.respond(PracticeAnswerResponse(completed, streak(person.id, seasons.currentStudySet())))
+                if (refusal != null) return@post call.respond(refusal.first, refusal.second)
+                val days = result.completedDays
+                call.respond(PracticeAnswerResponse(completed = days != null, streak = days?.let { practiceStreak(it, today()) }))
             }
 
             post("/find-the-verse") {
-                val id = person()?.person?.id ?: return@post
-                val set = seasons.currentStudySet()
-                val through = studiedThrough(id, set) ?: return@post
-                val catalog = practiceCatalog(study, catalogs, set) ?: return@post
+                val who = who() ?: return@post
+                val through = studiedThrough(who) ?: return@post
+                val catalog = practiceCatalog(study, catalogs, who.set) ?: return@post
                 call.respond(catalog.findTheVerse(through, Random, QUOTATIONS_PER_RUN))
             }
 
             /** Saves a finished run. It touches neither what they remember nor the streak. */
             post("/find-the-verse/runs") {
-                val person = person()?.person ?: return@post
+                val who = who() ?: return@post
                 val req = call.receive<FindVerseRunRequest>()
-                val set = seasons.currentStudySet()
-                val catalog = practiceCatalog(study, catalogs, set) ?: return@post
+                val catalog = practiceCatalog(study, catalogs, who.set) ?: return@post
                 val keys = req.answers.map { it.questionKey }
                 val valid = isUuid(req.runId) && keys.size in 1..QUOTATIONS_PER_RUN &&
                     keys.distinct().size == keys.size && keys.all(catalog::hasQuotation)
@@ -251,13 +240,13 @@ fun Route.practiceRoutes(
                     right = answers.count { it.correct },
                     elapsedMs = answers.sumOf { it.elapsedMs },
                 )
-                practice.addVerseRun(person.id, set.simpleName, run, person.division(seasons.current()), answers)
+                practice.addVerseRun(who.id, who.set.simpleName, run, who.person.division(who.season), answers)
                 call.respond(run.toDto())
             }
 
             get("/progress") {
-                val id = person()?.person?.id ?: return@get
-                val set = seasons.currentStudySet()
+                val who = who() ?: return@get
+                val (id, set) = who.id to who.set
                 val catalog = practiceCatalog(study, catalogs, set) ?: return@get
                 val memory = practice.memory(id, set.simpleName)
                 call.respond(
@@ -269,6 +258,12 @@ fun Route.practiceRoutes(
             }
         }
     }
+}
+
+/** The person practicing, in the current [season]. */
+private class Who(val person: PersonDto, val season: SeasonDto) {
+    val id: String = person.id
+    val set: StudySet = season.studySetOrDefault()
 }
 
 /** The chapter in the request, if [set] has it; otherwise responds 400 and returns null. */

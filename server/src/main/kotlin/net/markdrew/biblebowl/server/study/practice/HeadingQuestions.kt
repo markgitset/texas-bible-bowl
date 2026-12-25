@@ -59,8 +59,10 @@ internal class HeadingQuestions(private val studyData: StudyData) : QuestionSour
         val places = byKey[itemKey] ?: return null
         val right = places.map { it.chapter }.distinct()
         val typed = level >= TYPED_FROM_LEVEL
-        // Its other chapters are right too, so they are never offered as wrong ones.
-        val choices = if (typed) emptyList() else neighbors(studyData.chapterRefs - right.drop(1).toSet(), right.first(), random)
+        // A repeated heading's other chapters are right too, and one that runs on into the next chapter is partly there,
+        // so none of those are offered as wrong.
+        val partlyRight = places.flatMap { listOf(it.chapter, it.verseRange.endInclusive.chapterRef) }.toSet() - right.first()
+        val choices = if (typed) emptyList() else neighbors(studyData.chapterRefs - partlyRight, right.first(), random)
         return PracticeQuestionDto(
             itemKey = itemKey,
             kind = PracticeKind.HEADING,
@@ -116,11 +118,12 @@ internal class WhatHappensQuestions(
     init {
         val eventsAt = events.groupBy { it.heading }
         val versesAt = verses.byWording.flatten().filter { it.heading != null }.groupBy { it.heading?.firstVerse }
+        // Only from the chapter it begins in, which is as far as whoever is asked has surely studied.
         fun clues(heading: Heading): List<Clue> {
             val written = eventsAt[heading.firstVerse].orEmpty().mapIndexed { i, event ->
                 Clue("e${i + 1}", event.text, event.verse, setOf(wordingKey(heading.title)), note = null)
             }
-            return written.ifEmpty { versesAt[heading.firstVerse].orEmpty().sortedBy { it.ref }.map(::verseClue) }
+            return written.ifEmpty { versesAt[heading.firstVerse].orEmpty().filter { it.ref.chapterRef == heading.chapter }.sortedBy { it.ref }.map(::verseClue) }
         }
         // Clues come from the first place that has any: whoever is asked has studied at least that far.
         val asked = headings.mapNotNull { places ->

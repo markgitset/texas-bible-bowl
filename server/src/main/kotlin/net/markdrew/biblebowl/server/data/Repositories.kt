@@ -13,6 +13,7 @@ import net.markdrew.biblebowl.model.ChapterRef
 import net.markdrew.biblebowl.model.Round
 import net.markdrew.biblebowl.model.bookFromRefs
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.ConcurrentHashMap
 
 /** Server-side user record (never leaves the server as-is; mapped to UserDto for clients). */
@@ -142,6 +143,8 @@ sealed interface QuestionScope {
 }
 
 interface QuestionRepository {
+    /** Goes up whenever a question may have been approved or withdrawn here, so that others can keep what they've read. */
+    val approvals: Int
     /** Inserts a PENDING question scoped to [book] (the caller resolves it; see core bookFromRefs). */
     fun submit(authorId: String, authorName: String?, req: SubmitQuestionRequest, book: Book): QuestionDto
     /**
@@ -269,6 +272,9 @@ class InMemoryUserRepository : UserRepository {
 }
 
 class InMemoryQuestionRepository : QuestionRepository {
+    private val approvalCount = AtomicInteger()
+    override val approvals: Int get() = approvalCount.get()
+
     private val byId = ConcurrentHashMap<String, QuestionDto>()
     private val voters = ConcurrentHashMap<String, MutableSet<String>>()
 
@@ -311,6 +317,7 @@ class InMemoryQuestionRepository : QuestionRepository {
     override fun setStatus(id: String, status: QuestionStatus): QuestionDto? {
         val updated = byId[id]?.copy(status = status) ?: return null
         byId[id] = updated
+        approvalCount.incrementAndGet()
         return updated
     }
 
@@ -344,6 +351,7 @@ class InMemoryQuestionRepository : QuestionRepository {
             )
             voters[id] = ConcurrentHashMap.newKeySet()
         }
+        approvalCount.incrementAndGet()
         return requests.size
     }
 }

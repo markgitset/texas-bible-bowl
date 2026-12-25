@@ -108,7 +108,7 @@ fun Route.practicePeopleRoutes(
 
         post("/practice/people/{id}/device") {
             val caller = practiceCaller(users, seasons, people, practice) ?: return@post
-            val person = practicePerson(caller, people)?.person ?: return@post
+            val person = practicePerson(caller, people) ?: return@post
             if (!pins.hasPin(caller.user.id)) {
                 return@post call.respond(
                     HttpStatusCode.Conflict,
@@ -128,14 +128,14 @@ fun Route.practicePeopleRoutes(
 
         delete("/practice/people/{id}/history") {
             val caller = practiceCaller(users, seasons, people, practice) ?: return@delete
-            val person = practicePerson(caller, people)?.person ?: return@delete
+            val person = practicePerson(caller, people) ?: return@delete
             practice.erase(person.id)
             call.respond(HttpStatusCode.NoContent)
         }
 
         delete("/practice/people/{id}") {
             val caller = practiceCaller(users, seasons, people, practice) ?: return@delete
-            val person = practicePerson(caller, people)?.person ?: return@delete
+            val person = practicePerson(caller, people) ?: return@delete
             if (person.id == caller.user.personId || !people.removePerson(person.id)) {
                 return@delete call.respond(
                     HttpStatusCode.Conflict,
