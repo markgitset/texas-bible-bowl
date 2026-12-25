@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.web.screens
 
+import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.launch
 import net.markdrew.biblebowl.api.AddPracticePersonRequest
@@ -16,11 +17,13 @@ import net.markdrew.biblebowl.web.child
 import net.markdrew.biblebowl.web.clear
 import net.markdrew.biblebowl.web.errorLine
 import net.markdrew.biblebowl.web.onClick
+import net.markdrew.biblebowl.web.practiceProgressRoute
 import net.markdrew.biblebowl.web.spinner
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLFormElement
 import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.asList
 
 /**
  * Who is practicing. With an account signed in, it lists the account's people and adds children. On a device handed
@@ -98,6 +101,10 @@ object PracticePeopleScreen {
                 }
                 slot = child("div", "mt-2")
                 child("div", "d-flex gap-3") {
+                    child("a", "btn btn-link btn-sm p-0", "Progress") {
+                        setAttribute("href", "#${practiceProgressRoute(person.id)}")
+                        setAttribute("aria-label", "$name's progress")
+                    }
                     minor("Erase practice", "Erase $name's practice") {
                         val sure = window.confirm(
                             "Erase everything $name has practiced? Their progress and streak start over. This can't be undone.",
@@ -122,11 +129,14 @@ object PracticePeopleScreen {
         if (people.count { it.firstName == person.firstName } > 1) person.name else person.firstName
 
     private fun choose(slot: HTMLElement, response: PracticePeopleResponse, person: PracticePersonDto) {
-        fun handOver() = attempt(slot, { PracticeDevice.handTo(Session.api.practiceDevice(person.id)) }) { openPractice() }
+        fun handOver() = attempt(slot, { Session.api.practiceDevice(person.id) }) {
+            PracticeDevice.handTo(it)
+            openPractice()
+        }
         when {
             person.isSelf -> { PracticeDevice.practiceAs(person); openPractice() }
             response.hasPin -> handOver()
-            else -> choosePin(slot, "Hand over to ${person.firstName}", onCancel = { slot.clear() }) { handOver() }
+            else -> choosePin(slot, "Hand over to ${person.firstName}", onCancel = { slot.clear() }) { slot.clear(); handOver() }
         }
     }
 
@@ -208,9 +218,15 @@ object PracticePeopleScreen {
                 child("button", "btn btn-outline-primary btn-lg text-start", shownName(person, response.people)) {
                     setAttribute("type", "button")
                     onClick {
-                        attempt(slot, { PracticeDevice.handTo(Session.api.practiceSwitch(proof.copy(personId = person.id))) }) {
-                            openPractice()
-                        }
+                        val before = PracticeDevice.signIn
+                        attempt(slot, {
+                            val switched = Session.api.practiceSwitch(proof.copy(personId = person.id))
+                            // Even if they have left this page: the token this device had no longer works.
+                            if (PracticeDevice.signIn == before) {
+                                PracticeDevice.handTo(switched)
+                                openPractice()
+                            }
+                        }) {}
                     }
                 }
             }
@@ -298,14 +314,31 @@ object PracticePeopleScreen {
         })
     }
 
-    /** Runs [action], then [onDone], or shows in [slot] what went wrong. */
-    private fun attempt(slot: HTMLElement, action: suspend () -> Unit, onDone: () -> Unit) {
+    /**
+     * Runs [action], then [onDone], or shows in [slot] what went wrong. The page's buttons are off meanwhile, so that
+     * a second choice can't overtake the first. If they leave the page first, nothing more happens.
+     */
+    private fun <T> attempt(slot: HTMLElement, action: suspend () -> T, onDone: (T) -> Unit) {
         slot.querySelectorAll("p").let { notes -> for (i in 0 until notes.length) (notes.item(i) as HTMLElement).remove() }
+        val focused = document.activeElement as? HTMLElement
+        val buttons = document.querySelectorAll("#app button:not([disabled])").asList().map { it as HTMLButtonElement }
+        buttons.forEach { it.disabled = true }
+        val waiting = slot.child("div", "spinner-border spinner-border-sm") {
+            setAttribute("role", "status")
+            setAttribute("aria-label", "Working")
+        }
+        fun release() {
+            waiting.remove()
+            buttons.forEach { it.disabled = false }
+            focused?.focus()
+        }
         Shell.scope.launch {
             try {
-                action()
-                if (slot.isShowing) onDone()
+                val result = action()
+                release()
+                if (slot.isShowing) onDone(result)
             } catch (e: Throwable) {
+                release()
                 if (slot.isShowing) report(slot, e)
             }
         }

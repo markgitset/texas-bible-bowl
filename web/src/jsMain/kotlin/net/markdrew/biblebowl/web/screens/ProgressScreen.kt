@@ -19,33 +19,45 @@ import org.w3c.dom.HTMLElement
 object ProgressScreen {
 
     fun render(container: HTMLElement) {
-        val person = PracticeDevice.person ?: return Shell.navigate(Routes.PRACTICE)
+        // An adult may look at anyone on their account without handing the device over.
+        val watching = Shell.currentParams()["person"]?.takeUnless { PracticeDevice.isChildDevice }
+        val practicing = PracticeDevice.person
+        if (watching == null && practicing == null) return Shell.navigate(Routes.PRACTICE)
         container.clear()
-        container.child("h1", "page-title", if (person.isSelf) "Your progress" else "${person.firstName}'s progress")
         val body = container.child("div")
         body.spinner()
         Shell.scope.launch {
             try {
+                val person =
+                    if (watching == null) practicing!!
+                    else Session.api.practicePeople().people.firstOrNull { it.id == watching }
+                        ?: return@launch Shell.navigate(Routes.PRACTICE_PEOPLE)
                 val progress = Session.api.practiceProgress(person.id)
-                if (body.isShowing) draw(body, progress)
+                if (!body.isShowing) return@launch
+                body.clear()
+                body.child("h1", "page-title", if (person.isSelf) "Your progress" else "${person.firstName}'s progress")
+                draw(body, progress, canPractice = watching == null)
+                if (watching != null) {
+                    body.child("a", "btn btn-outline-primary", "Back to who's practicing") { setAttribute("href", "#${Routes.PRACTICE_PEOPLE}") }
+                }
             } catch (e: Throwable) {
                 if (body.isShowing) practiceProblem(body, e) { render(container) }
             }
         }
     }
 
-    private fun draw(body: HTMLElement, progress: PracticeProgressDto) {
-        body.clear()
+    private fun draw(body: HTMLElement, progress: PracticeProgressDto, canPractice: Boolean) {
         body.child(
             "p", "text-muted",
             "Something is strong once you've gotten it right on three separate days. Headings count the most, then what " +
-                "happens under them, then details, then filling in blanks. Open a chapter to see each one or to practice it.",
+                "happens under them, then details, then filling in blanks. " +
+                if (canPractice) "Open a chapter to see each one or to practice it." else "Open a chapter to see each one.",
         )
         val chapters = progress.chapters.mapNotNull { dto -> dto.chapter.ref()?.let { it to dto } }
         chapters.groupBy({ it.first.book }) { it }.forEach { (book, inBook) ->
             if (!Session.studySet.isSingleBook) body.child("h2", "h5 mt-3", book.briefName)
             body.child("div", "row row-cols-1 row-cols-md-2 row-cols-lg-3 g-2 align-items-start") {
-                inBook.forEach { (ref, dto) -> child("div", "col") { chapterBox(ref, dto) } }
+                inBook.forEach { (ref, dto) -> child("div", "col") { chapterBox(ref, dto, canPractice) } }
             }
         }
 
@@ -55,10 +67,10 @@ object ProgressScreen {
         } else {
             verseRuns(body, progress.verseRuns)
         }
-        body.child("a", "btn btn-outline-primary", "Find the Verse") { setAttribute("href", "#${Routes.PRACTICE_FIND_THE_VERSE}") }
+        if (canPractice) body.child("a", "btn btn-outline-primary", "Find the Verse") { setAttribute("href", "#${Routes.PRACTICE_FIND_THE_VERSE}") }
     }
 
-    private fun HTMLElement.chapterBox(ref: ChapterRef, dto: ChapterProgressDto) {
+    private fun HTMLElement.chapterBox(ref: ChapterRef, dto: ChapterProgressDto, canPractice: Boolean) {
         child("details", "card section-card") {
             child("summary", "card-body py-2") {
                 child("span", "fw-semibold", ref.label())
@@ -81,7 +93,7 @@ object ProgressScreen {
                     }
                 }
                 if (dto.kinds.isEmpty()) child("p", "small text-muted mb-0", "Nothing to ask about yet.")
-                else child("a", "btn btn-primary btn-sm mt-2", "Practice this") {
+                else if (canPractice) child("a", "btn btn-primary btn-sm mt-2", "Practice this") {
                     setAttribute("href", "#${practiceChapterRoute(ref)}")
                     setAttribute("aria-label", "Practice ${ref.label()}")
                 }

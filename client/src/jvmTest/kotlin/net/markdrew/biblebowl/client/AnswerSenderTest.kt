@@ -95,4 +95,15 @@ class AnswerSenderTest {
         assertEquals(listOf(0, 1), received)
         assertEquals(4, changes, "once for each added and each saved")
     }
+
+    @Test
+    fun saysWhenTheConnectionIsLostAndWhatIsWaiting() = runBlocking {
+        val seen = mutableListOf<Pair<Boolean, List<Int>>>()
+        val server = Server(IOException("offline"), IOException("offline"))
+        lateinit var sender: AnswerSender
+        sender = AnswerSender(this, { server.reply(it) }, pause = {}, onChange = { seen += sender.isOffline to sender.waitingAnswers.map { it.index } })
+        sender.add(answer(0))
+        withTimeout(5_000) { sender.finish() }
+        assertEquals(listOf(false to listOf(0), true to listOf(0), false to emptyList()), seen)
+    }
 }

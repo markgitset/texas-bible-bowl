@@ -80,12 +80,19 @@ object PracticeScreen {
         container.clear()
         container.spinner()
         Shell.scope.launch {
+            val signedInAs = PracticeDevice.signIn
+            // False once they have left, or someone else is practicing: then this reply is about the wrong person.
+            fun isCurrent() = container.isShowing && PracticeDevice.signIn == signedInAs
             try {
+                PracticeDevice.unsentAnswers.send(person.id) { session, answer ->
+                    PracticeDevice.sendAnswer(signedInAs, person.id, session, answer)
+                }
                 val home = Session.api.practiceHome(person.id)
+                if (!isCurrent()) return@launch
                 PracticeDevice.practiceAs(home.person) // a merge or a correction may have changed them
-                if (container.isShowing) draw(container, home)
+                draw(container, home)
             } catch (e: Throwable) {
-                if (container.isShowing) practiceProblem(container, e) { load(container, person) }
+                if (isCurrent()) practiceProblem(container, e) { load(container, person) }
             }
         }
     }

@@ -70,6 +70,9 @@ object Session {
 
     val isAdminPreview: Boolean get() = user?.let { isGlobalAdmin(it.roles) } == true
 
+    /** The sign-in this browser has stored, which another tab may have changed. */
+    val savedToken: String? get() = localStorage.getItem(TOKEN_KEY)
+
     /** Re-render hook, set once by the shell; fired whenever session state changes. */
     var onChange: () -> Unit = {}
 

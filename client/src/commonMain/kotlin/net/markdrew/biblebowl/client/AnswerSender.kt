@@ -18,7 +18,7 @@ class AnswerSender(
     private val scope: CoroutineScope,
     private val send: suspend (PracticeAnswerRequest) -> PracticeAnswerResponse,
     private val pause: suspend (Long) -> Unit = { delay(it) },
-    /** Called after each answer is added, saved or refused. */
+    /** Called after each answer is added, saved or refused, and when the connection is lost. */
     private val onChange: () -> Unit = {},
 ) {
     private val waiting = ArrayDeque<PracticeAnswerRequest>()
@@ -27,6 +27,11 @@ class AnswerSender(
     /** Answers the server hasn't confirmed. */
     val unsent: Int get() = waiting.size
     val isSaving: Boolean get() = waiting.isNotEmpty()
+    val waitingAnswers: List<PracticeAnswerRequest> get() = waiting.toList()
+
+    /** True while the last thing sent didn't get through. */
+    var isOffline = false
+        private set
 
     var failure: Throwable? = null
         private set
@@ -57,6 +62,7 @@ class AnswerSender(
                 latest = send(answer)
                 waiting.removeFirst()
                 lost = 0
+                isOffline = false
                 onChange()
             } catch (e: CancellationException) {
                 throw e
@@ -65,6 +71,10 @@ class AnswerSender(
                     failure = e
                     onChange()
                     return
+                }
+                if (!isOffline) {
+                    isOffline = true
+                    onChange()
                 }
                 pause(RETRY_WAITS_MS[minOf(lost++, RETRY_WAITS_MS.lastIndex)])
             }

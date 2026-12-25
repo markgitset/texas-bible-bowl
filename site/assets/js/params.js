@@ -189,6 +189,10 @@
     var slot = document.getElementById("accountSlot");
     var link = slot && slot.querySelector("a");
     var cachedMenu = localStorage.getItem("tbb.navHtml");
+    // Back can bring this page back as it was left, with the menu of someone who has since signed out.
+    window.addEventListener("pageshow", function (e) {
+      if (e.persisted && localStorage.getItem("tbb.navHtml") !== cachedMenu) location.reload();
+    });
     if (cachedMenu && link) {
       var appBase = link.href.replace(/#.*$/, ""); // …/app/
       slot.classList.add("dropdown");

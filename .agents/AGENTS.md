@@ -363,6 +363,7 @@ This renders the real pipeline without hitting Crossway.
   `PracticeDevice` holds who is practicing in this browser, and an adult signing in ends a child's access there. The
   quizzes and the review share `QuestionCard`, so check all of them after changing it. `ReviewRun` (`:generation`) sets
   the order missed questions come back in; `AnswerSender` (`:client`) sends answers in order and keeps trying while offline.
+  `UnsentAnswers` (`:client`) keeps what hasn't arrived in local storage, by session; it is sent when that person opens practice again.
 - **Practice text stays within the ESV license**: a session holds at most 20 short questions, and Find the Verse sends ten
   quotations. The question text saved with a session is erased with the rest of a retired book's practice.
 - **Password-reset email** (`POST /auth/forgot-password` → 6-digit code): outbound SMTP is

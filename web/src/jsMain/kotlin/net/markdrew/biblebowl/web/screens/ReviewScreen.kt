@@ -7,6 +7,8 @@ import net.markdrew.biblebowl.api.PracticePersonDto
 import net.markdrew.biblebowl.api.PracticeQuestionDto
 import net.markdrew.biblebowl.api.PracticeSessionDto
 import net.markdrew.biblebowl.client.AnswerSender
+import net.markdrew.biblebowl.client.meansPracticeIsOver
+import net.markdrew.biblebowl.client.withUnsent
 import net.markdrew.biblebowl.generation.review.ReviewRun
 import net.markdrew.biblebowl.model.ChapterRef
 import net.markdrew.biblebowl.web.PracticeDevice
@@ -17,6 +19,7 @@ import net.markdrew.biblebowl.web.child
 import net.markdrew.biblebowl.web.clear
 import net.markdrew.biblebowl.web.onClick
 import net.markdrew.biblebowl.web.spinner
+import net.markdrew.biblebowl.web.waitForConnection
 import net.markdrew.biblebowl.web.ui.CardQuestion
 import net.markdrew.biblebowl.web.ui.QuestionCard
 import net.markdrew.biblebowl.web.ui.ScreenKeys
@@ -49,7 +52,7 @@ object ReviewScreen {
                 val session =
                     if (chapter == null) Session.api.startDaily(person.id)
                     else Session.api.startChapterPractice(person.id, chapter.toDto())
-                if (root.isShowing) Sitting(root, person, chapter, session).draw()
+                if (root.isShowing) Sitting(root, person, chapter, session).begin()
             } catch (e: Throwable) {
                 if (root.isShowing) practiceProblem(root, e) { start(root, person, chapter) }
             }
@@ -63,18 +66,28 @@ object ReviewScreen {
         private val chapter: ChapterRef?,
         private val session: PracticeSessionDto,
     ) {
-        private val run = ReviewRun(session.questions.size, session.answers)
+        private val signedInAs = PracticeDevice.signIn
+        private val unsent = PracticeDevice.unsentAnswers.of(session.id) // from a visit that lost its connection
+        private val run = ReviewRun(session.questions.size, session.answers.withUnsent(unsent))
         private val sender = AnswerSender(
             Shell.scope,
-            send = { Session.api.sendPracticeAnswer(person.id, session.id, it) },
+            send = { PracticeDevice.sendAnswer(signedInAs, person.id, session.id, it) },
+            pause = { waitForConnection(it) },
             onChange = { answersChanged() },
         )
+        private var card: QuestionCard? = null
         private var saving: HTMLElement? = null
         private var finishing = false
+
+        fun begin() {
+            unsent.forEach(sender::add)
+            draw()
+        }
 
         /** Shows the next question, or the finish page after the last. */
         fun draw() {
             if (!root.isShowing) return // they left while a right answer's ✓ was showing
+            sender.failure?.let { return refused(it) }
             root.clear()
             val position = run.current ?: return finish()
             val question = session.questions[position.index]
@@ -106,6 +119,7 @@ object ReviewScreen {
                 onContinue = { draw() },
                 onEscape = { Shell.navigate(Routes.PRACTICE) },
             )
+            this.card = card
             val right = question.correctChoice
             if (right != null) {
                 card.showChoices(question.choices, right)
@@ -123,8 +137,10 @@ object ReviewScreen {
         }
 
         private fun answersChanged() {
-            if (!root.isShowing) return
             val failure = sender.failure
+            val over = failure?.meansPracticeIsOver() == true
+            PracticeDevice.unsentAnswers.keep(person.id, session.id, if (over) emptyList() else sender.waitingAnswers)
+            if (!root.isShowing) return
             when {
                 failure != null -> refused(failure)
                 finishing -> finish()
@@ -133,11 +149,16 @@ object ReviewScreen {
         }
 
         private fun showSaving() {
-            saving?.textContent = if (sender.isSaving) "Saving…" else ""
+            saving?.textContent = when {
+                sender.isOffline -> "No connection"
+                sender.isSaving -> "Saving…"
+                else -> ""
+            }
         }
 
         /** The server won't take any more of these answers, so there is no use going on with them. */
         private fun refused(e: Throwable) {
+            card?.cancel() // or a right answer's ✓ would replace the message with another question
             keys.handler = { false }
             practiceProblem(root, e) { start(root, person, chapter) }
         }
@@ -148,7 +169,10 @@ object ReviewScreen {
             keys.handler = { false }
             root.clear()
             if (sender.isSaving) {
-                root.child("p", "text-muted text-center py-5", "Saving your last answers…") { setAttribute("role", "status") }
+                val message =
+                    if (sender.isOffline) "No connection. Your last answers are kept on this device. They'll be saved when you're back online and open Practice."
+                    else "Saving your last answers…"
+                root.child("p", "text-muted text-center py-5", message) { setAttribute("role", "status") }
                 return
             }
             val streak = sender.latest?.streak

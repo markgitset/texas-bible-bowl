@@ -67,6 +67,9 @@ fun QuizKind.Companion.fromRoute(route: String): QuizKind? =
     route.removePrefix("${Routes.QUIZ}/").takeIf { it != route }?.let { QuizKind.bySlug(it) }
 
 /** Extra practice on [chapter] (`practice/chapter/ACT9`). */
+/** [personId]'s progress, for the adult whose account they are on. */
+fun practiceProgressRoute(personId: String): String = "${Routes.PRACTICE_PROGRESS}?person=$personId"
+
 fun practiceChapterRoute(chapter: ChapterRef): String = "${Routes.PRACTICE_CHAPTER}/${chapter.serialize()}"
 
 /** The season's chapter that [route] practices, or null for any other route. */

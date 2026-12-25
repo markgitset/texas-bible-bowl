@@ -40,12 +40,12 @@ and event staff add to it:
 
 - the name and birthdate you enter for a child or another person you add;
 - the last chapter they have studied;
-- their answers: which questions they were asked, whether each try was right, how long it took, the
-  days they practiced, and their Find the Verse results.
+- their answers: which questions they were asked, whether each try was right, the days they
+  practiced, and their Find the Verse results, with how long each run took.
 
 We also store the 4-digit PIN you choose for switching between people, as a one-way hash, and a list
 of the devices you have handed to a child, so that you can sign them out. We count how often each
-question is answered correctly in each age division. Those totals hold no names and don't show who
+question is answered correctly, and how long it takes, in each age division. Those totals hold no names and don't show who
 answered.
 
 **If you contribute to the question bank**, we store the questions you submit and the votes you
@@ -57,7 +57,8 @@ time, and your IP address. We use these to keep the service running and to limit
 **On your device.** The website keeps a few items in your browser's local storage: your sign-in
 token so you stay signed in, a copy of the current season's details so pages load quickly, your
 quiz sound preference, and who is practicing: their name, their division, and on a device handed to a
-child, a token that opens only that child's practice. The Android app stores your quiz sound preference. We set no
+child, a token that opens only that child's practice. Practice answers wait there until they are
+saved to our servers. The Android app stores your quiz sound preference. We set no
 advertising or tracking cookies.
 
 **What we don't collect.** The Android app asks for no device permissions beyond internet access:
@@ -103,11 +104,12 @@ albums are hosted on Google Photos and open on Google's site.
 Texas Bible Bowl is a youth event, so much of the information we hold is about children. Nearly
 all of it is given to us by a coach or a parent when a congregation registers.
 
-Children under 13 cannot create an account. They can practice only when an adult adds them to the
-adult's own account, or links their registration to it, and then hands them a device. From then on we
+Children under 13 cannot create an account. They can practice only when someone with an account
+hands them a device. Only an adult's account can add a child by name; linking a child who is already
+registered takes the code from their coach. From then on we
 store the child's answers, as described under Practice above. We ask the child for nothing else, and
-that device opens nothing but their practice. The adult can see the results, erase them or sign the
-device out at any time.
+that device can't open the account or anyone else's practice. From the account, the adult can see the
+results, erase them or sign the device out. When Practice is closed for the season, email us instead.
 
 A parent or guardian can create their own account and link it to their child's
 registration with the code from the child's coach, then follow the registration and scores for
@@ -118,7 +120,8 @@ we will do so.
 
 - **Accounts** are kept until you delete them.
 - **Event records** — registrations, rosters and results — are kept as the event's history.
-- **Practice results** are erased about 60 days after the season moves on to another book.
+- **Practice results** are erased about 60 days after the season moves on to another book. The
+  name and birthdate of someone you add stay until you remove them or delete your account.
 - **Password-reset codes** expire after 15 minutes.
 - **Server logs** are kept by our hosting provider for a limited time.
 
