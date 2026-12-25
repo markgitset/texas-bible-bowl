@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.markdrew.biblebowl.api.AuthResponse
 import net.markdrew.biblebowl.api.FALLBACK_SEASON
+import net.markdrew.biblebowl.api.PracticeAccess
 import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.api.UserDto
 import net.markdrew.biblebowl.api.isGlobalAdmin
@@ -53,14 +54,30 @@ object Session {
     /** Like [registrationVisible] for scoring: grading desk, standings, My Scores. */
     val gradingVisible: Boolean get() = season.gradingEnabled || isAdminPreview
 
-    private val isAdminPreview: Boolean get() = user?.let { isGlobalAdmin(it.roles) } == true
+    /**
+     * Whether practice opens at all here. A device handed to a child can't tell whose account it belongs to, so it
+     * asks the server, which refuses while practice is off unless an administrator handed it over.
+     */
+    val practiceOpen: Boolean
+        get() = season.practiceAccess != PracticeAccess.OFF || isAdminPreview || PracticeDevice.isChildDevice
+
+    /** Whether menus and the study page point to practice. */
+    val practiceInMenus: Boolean get() = season.practiceAccess == PracticeAccess.ON || isAdminPreview
+
+    /** The season and any saved sign-in have been fetched, or have failed to be. */
+    var booted = false
+        private set
+
+    val isAdminPreview: Boolean get() = user?.let { isGlobalAdmin(it.roles) } == true
 
     /** Re-render hook, set once by the shell; fired whenever session state changes. */
     var onChange: () -> Unit = {}
 
     /** Restores a saved sign-in (if any) and fetches the current season, re-rendering as each lands. */
-    fun boot(scope: CoroutineScope) {
-        localStorage.getItem(TOKEN_KEY)?.let { saved ->
+    fun boot(scope: CoroutineScope, onBooted: () -> Unit) {
+        PracticeDevice.restore()
+        PracticeDevice.followOtherTabs()
+        val restoring = localStorage.getItem(TOKEN_KEY)?.let { saved ->
             scope.launch {
                 // An invalid/expired token is dropped; a transient failure keeps it for the next load.
                 runCatching { api.restoreSession(saved) }
@@ -69,27 +86,35 @@ object Session {
                 if (user != null) onChange()
             }
         }
-        scope.launch {
+        val fetching = scope.launch {
             runCatching { api.currentSeason() }.onSuccess {
                 season = it
                 cacheNavState() // feature toggles change which menu items exist
                 onChange()
             }
         }
+        scope.launch {
+            restoring?.join()
+            fetching.join()
+            booted = true
+            onBooted()
+        }
     }
 
     /** Records a fresh sign-in (TbbApi already holds the token/user after login/register). */
     fun signedIn(auth: AuthResponse) {
+        PracticeDevice.clear() // the browser belongs to the account again
         localStorage.setItem(TOKEN_KEY, auth.token)
         cacheNavState()
         onChange()
     }
 
-    fun signOut() {
+    fun signOut(redraw: Boolean = true) {
+        PracticeDevice.clear()
         api.signOut()
         localStorage.removeItem(TOKEN_KEY)
         cacheNavState()
-        onChange()
+        if (redraw) onChange()
     }
 
     /** Mirrors the rendered signed-in user menu into localStorage for the static pages' navbar. */
