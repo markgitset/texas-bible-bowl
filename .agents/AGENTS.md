@@ -327,8 +327,10 @@ This renders the real pipeline without hitting Crossway.
   `groupByWording` (case/whitespace-insensitive), ask a repeated wording once, never offer another
   place as a wrong choice, and name every place in answer keys, card backs and quiz feedback (the
   quizzes' `PlaceQuestion.repeatNote`, shown before moving on). Never drop repeats or short items to
-  dodge ambiguity. Covers the headings/verses quizzes, R1/R4/R5 practice tests, heading flashcards,
+  dodge ambiguity. Covers the headings/verses quizzes, R4/R5 practice tests, heading flashcards,
   the headings exports and the verse decks; the community bank (`BankQuestion`) is outside it.
+  **Exception:** Find the Verse (the R1 practice test) leaves out any quotation whose wording appears
+  more than once in the set, even inside a longer verse (`uniqueQuotations`) — Mark, 2026-12-24.
 - **Account deletion** (`POST /auth/delete-account`, password-confirmed; Google Play requires it
   in-app and on the web): the `users` row is **scrubbed, not removed** — questions, scores and
   congregations key to it NOT NULL/RESTRICT — and `users.deleted_at_epoch_ms` (V7) hides the
