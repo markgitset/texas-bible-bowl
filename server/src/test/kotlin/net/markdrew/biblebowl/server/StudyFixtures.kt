@@ -13,6 +13,7 @@ import net.markdrew.biblebowl.model.StudySet
 import net.markdrew.biblebowl.server.esv.EsvPassageService
 import net.markdrew.biblebowl.server.esv.InMemoryEsvCache
 import net.markdrew.biblebowl.server.study.StudyDataService
+import kotlin.time.Duration.Companion.milliseconds
 
 /** One invented chapter: headings, each with the verses under it. Verses are numbered straight through. */
 internal class InventedChapter(vararg val sections: Pair<String, List<String>>)
@@ -37,7 +38,10 @@ internal fun inventedStudyService(simpleName: String, vararg chapters: InventedC
         )
     })
     return StudyDataService(
-        esv = EsvPassageService(client, InMemoryEsvCache(), token = "test-esv-token", baseUrl = "https://fake.esv"),
+        esv = EsvPassageService(
+            client, InMemoryEsvCache(), token = "test-esv-token", baseUrl = "https://fake.esv",
+            minFetchInterval = 0.milliseconds, // the wait between chapters is for the real ESV
+        ),
         studySet = StudySet("Acts 1-${chapters.size}", simpleName, Book.ACT.chapterRange(1, chapters.size)),
     )
 }

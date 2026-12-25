@@ -37,7 +37,8 @@ class PracticeCatalogTest {
         InventedChapter("The Storm" to listOf("The wind reached Antioch and shattered the windows.", "Everyone hid.")),
         InventedChapter("The Long Road" to listOf("The baker returned by way of Damascus with God beside him.")),
         InventedChapter("A New Oven" to listOf("The baker of Joppa quickly mended a chimney.", "And it was so.")),
-        InventedChapter("The Harvest" to listOf("The farmers sang loudly and gathered barley for the baker of Antioch.")),
+        InventedChapter("The Harvest" to listOf("The farmers sang loudly and gathered barley for the baker of Antioch.",
+            "They thanked Jesus and trusted Christ and the Holy Spirit.")),
     )
 
     private val bank = InMemoryQuestionRepository()
@@ -231,7 +232,8 @@ class PracticeCatalogTest {
     fun namesForGodAreNeverTheMissingWord() {
         val catalog = catalog()
         val blanks = catalog.items.filter { it.kind == PracticeKind.FILL_BLANK }.flatMap { catalog.askOften(it.key) }
-        assertTrue(blanks.none { question -> question.choices.any { it.equals("God", ignoreCase = true) } })
+        val names = setOf("God", "Jesus", "Christ", "Holy Spirit") // enough of them to make four choices
+        assertTrue(blanks.none { question -> question.choices.any { it in names } })
         assertContains(blanks.map { it.answer }, "Damascus")
     }
 
