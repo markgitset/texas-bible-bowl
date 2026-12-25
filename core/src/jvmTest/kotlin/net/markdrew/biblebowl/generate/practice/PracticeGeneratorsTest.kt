@@ -44,16 +44,17 @@ class PracticeGeneratorsTest {
     }
 
     /**
-     * A four-chapter Genesis fixture: enough chapters for the R4 (≥4) and R5 (≥3) generators. Verse 2 reads
-     * the same in every chapter (a repeated clue); [heading] and [quoted] can make headings and quotations
-     * repeat too.
+     * A Genesis fixture of [chapterCount] chapters; the default four are enough for the R4 (≥4) and R5 (≥3)
+     * generators. Verse 2 reads the same in every chapter (a repeated clue); [heading] and [quoted] can make
+     * headings and quotations repeat too.
      */
     private fun genesisChapters(
+        chapterCount: Int = 4,
         heading: (String) -> String = { "The Heading of Chapter $it" },
         quoted: (String) -> String = { "This is the story told in chapter ${it.lowercase()} of the book." },
     ): StudyData {
-        val ordinals = listOf("One", "Two", "Three", "Four")
-        val passages = (1..4).asSequence().map { c ->
+        val ordinals = listOf("One", "Two", "Three", "Four", "Five")
+        val passages = (1..chapterCount).asSequence().map { c ->
             val firstVerse = 1_000_000 + c * 1_000 + 1
             val lastVerse = 1_000_000 + c * 1_000 + 3
             val meta = PassageMeta(
@@ -176,5 +177,30 @@ class PracticeGeneratorsTest {
             assertTrue(right.size <= 1, "at most one right choice offered, got $right")
             if (right.isEmpty()) assertEquals(mc.noneIndex, mc.correctChoice) else assertEquals(mc.choices.indexOf(right.single()), mc.correctChoice)
         }
+    }
+
+    /** A test of [round] over [studyData]'s first [chapterCount] chapters, listed one by one as the server does. */
+    private fun throughChapter(round: Round, studyData: StudyData, chapterCount: Int) =
+        PracticeTest(round, studyData.practice(studyData.chapterRefs.take(chapterCount)), numQuestions = 50, randomSeed = 5)
+
+    @Test
+    fun findTheVerseNamesItsChaptersOnlyWhenItLeavesSomeOut() {
+        val studyData = genesisChapters(chapterCount = 5)
+        assertFalse(findTheVerseTypst(throughChapter(Round.FIND_THE_VERSE, studyData, 5)).contains("ONLY"))
+        assertTrue(findTheVerseTypst(throughChapter(Round.FIND_THE_VERSE, studyData, 4)).contains("(ONLY Genesis 1-4)"))
+    }
+
+    @Test
+    fun quotesNameTheirChaptersOnlyWhenTheyLeaveSomeOut() {
+        val studyData = genesisChapters(chapterCount = 5)
+        assertFalse(quotesTypst(throughChapter(Round.QUOTES, studyData, 5))!!.contains("ONLY"))
+        assertTrue(quotesTypst(throughChapter(Round.QUOTES, studyData, 4))!!.contains("(ONLY Genesis 1-4)"))
+    }
+
+    @Test
+    fun eventsNameTheirChaptersOnlyWhenTheyLeaveSomeOut() {
+        val studyData = genesisChapters(chapterCount = 5)
+        assertFalse(eventsTypst(throughChapter(Round.EVENTS, studyData, 5))!!.contains("ONLY"))
+        assertTrue(eventsTypst(throughChapter(Round.EVENTS, studyData, 4))!!.contains("(ONLY Genesis 1-4)"))
     }
 }
