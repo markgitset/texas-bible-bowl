@@ -93,6 +93,10 @@ questions.
 
 - **20 questions a day,** from chapters up to "studied through". Up to 15 are due, weakest first; the rest
   are new. If one kind runs short the other fills in, and a shorter review still counts.
+- **Fewer new questions when falling behind.†** When more than 15 due questions aren't strong yet, a day has up
+  to 18 due and as few as 2 new.
+  Without this, someone right 60% of the time gets new questions faster than any can become strong: a
+  simulated season ended at 0% in every chapter. With it, chapters averaged 78%.
 - **New material follows the learning order** across every studied chapter, latest chapter first within a kind.
 - **New details pause at 10 per chapter** until every studied chapter has its fill in the blank. Otherwise
   about 1,600 detail questions would come before the first blank.
@@ -120,10 +124,10 @@ questions.
 - **A chapter fills by how much is strong,** weighted by what matters most:† headings 40%, what happens 30%,
   details 20%, fill in the blank 10%. Headings and what happens need everything in the chapter; details need
   10 and blanks need 5.
-- **Daily reviews alone won't fill every chapter.** In a simulated 91 days with all of Acts open, someone right
-  90% of the time made nearly every heading, event and detail target strong, but almost no blanks. At 80%, headings and
-  events were still nearly all strong, but only about a quarter of the details. "Practice this" on a chapter
-  covers the rest.
+- **Daily reviews alone won't always fill every chapter.** In a simulated 140 days with all of Acts open, someone
+  right 90% of the time filled nearly everything. At 80%, only some of the blanks were missing. At 60%, headings
+  and events were nearly all strong, with about half of the details and no blanks. "Practice this" on a
+  chapter covers the rest.
 - **Streak:** days practiced. One missed day in a Sunday-to-Saturday week is forgiven; a second ends it. Days
   run on Central time.
 - An adult sees everyone on their account. A child sees only themselves.
@@ -141,7 +145,8 @@ questions.
 
 Each question keeps totals: times asked, times right, and time taken, by division and with no names. First tries
 are counted separately, because a question everyone has seen six times looks easy. They will sort easy,
-medium and difficult once there are enough answers to trust.
+medium and difficult once there are enough answers to trust. A first try is the first time someone meets that
+heading or question in any form, so typed headings, which come later, have none.
 
 ## 10. Limits that must hold
 
@@ -152,7 +157,8 @@ medium and difficult once there are enough answers to trust.
   number stay.
 - **Children's information:** an adult enters it, and under-13s still can't have accounts. We keep name, birthday,
   chapter studied through and results. Registrars can look up the names and birthdays, not the results.
-  Deleting an account erases practice for everyone on it. The privacy page changes in the same release.
+  Deleting an account erases practice for everyone on it, except a teen who still has their own account. A coach
+  can't remove a child from a parent's account.† The privacy page changes in the same release.
 - **Launch setting:** Off (administrators only), By link (any signed-in account, but in no menu), or On.
 
 **Open:** the children's privacy rule (COPPA) appears to exempt most nonprofits, but someone qualified should
