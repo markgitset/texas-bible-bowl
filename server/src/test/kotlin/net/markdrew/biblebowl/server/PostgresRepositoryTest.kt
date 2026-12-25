@@ -4,6 +4,8 @@ import net.markdrew.biblebowl.api.CreateCongregationRequest
 import net.markdrew.biblebowl.api.ContactInfoDto
 import net.markdrew.biblebowl.api.ContactPreference
 import net.markdrew.biblebowl.api.Gender
+import net.markdrew.biblebowl.api.PracticeKind
+import net.markdrew.biblebowl.api.PracticeQuestionDto
 import net.markdrew.biblebowl.api.QuestionStatus
 import net.markdrew.biblebowl.api.Role
 import net.markdrew.biblebowl.api.RoleGrant
@@ -12,6 +14,7 @@ import net.markdrew.biblebowl.api.UpdateCongregationRequest
 import net.markdrew.biblebowl.api.UpsertGuestRequest
 import net.markdrew.biblebowl.api.UpsertIndividualRequest
 import net.markdrew.biblebowl.api.UpsertRosterEntryRequest
+import net.markdrew.biblebowl.generation.review.MemoryState
 import net.markdrew.biblebowl.model.Book
 import net.markdrew.biblebowl.model.ChapterRef
 import net.markdrew.biblebowl.model.Round
@@ -20,6 +23,8 @@ import net.markdrew.biblebowl.api.StudyMaterialType
 import net.markdrew.biblebowl.api.StudySection
 import net.markdrew.biblebowl.api.SubmitQuestionRequest
 import net.markdrew.biblebowl.api.UpsertStudyMaterialRequest
+import net.markdrew.biblebowl.server.data.PracticeRepository
+import net.markdrew.biblebowl.server.data.PracticeSession
 import net.markdrew.biblebowl.server.data.QuestionScope
 import net.markdrew.biblebowl.api.AddCabinAssignmentRequest
 import net.markdrew.biblebowl.api.SeedMemberDto
@@ -72,6 +77,10 @@ import net.markdrew.biblebowl.server.data.UsersTable
 import net.markdrew.biblebowl.api.EventSiteDto
 import net.markdrew.biblebowl.server.data.DEFAULT_SEASON
 import net.markdrew.biblebowl.server.security.Passwords
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
+import java.util.UUID
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.eq
 import org.junit.AfterClass
 import org.jetbrains.exposed.v1.jdbc.deleteAll
@@ -200,6 +209,22 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
     }
 
     @Test
+    fun aTeenLeavingErasesTheirPracticeButStaysOnTheirParentsAccount() {
+        if (!available) { println("Postgres not reachable — skipping"); return }
+        val users = PostgresUserRepository(db)
+        val practice = PostgresPracticeRepository(db)
+        val registrations = PostgresRegistrationRepository(db, history = practice)
+        val parent = users.create("p@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList())
+        val teen = users.create("teen@tbb.org", "Teen", "2010-05-01", adult = false, passwordHash = "x", roles = emptyList())
+        val teenPersonId = assertNotNull(users.findById(teen.id)?.personId)
+        transaction(db) { PeopleTable.update({ PeopleTable.id eq teenPersonId }) { it[managedByUserId] = parent.id } }
+        practice.setStudiedThrough(teenPersonId, "acts", ChapterRef(Book.ACT, 5))
+        registrations.releaseAccount(teen.id)
+        assertTrue(!practice.hasHistory(teenPersonId))
+        assertTrue(teenPersonId in registrations.peopleManagedBy(parent.id).map { it.person.id })
+    }
+
+    @Test
     fun aParentLeavingKeepsThePracticeOfAChildWithTheirOwnAccount() {
         if (!available) { println("Postgres not reachable — skipping"); return }
         val users = PostgresUserRepository(db)
@@ -215,6 +240,86 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
         assertTrue(practice.hasHistory(teenPersonId), "the teen still has an account of their own")
         registrations.releaseAccount(teen.id)
         assertTrue(!practice.hasHistory(teenPersonId))
+    }
+
+    @Test
+    fun someoneWithAnAccountCannotBeRemoved() {
+        if (!available) { println("Postgres not reachable — skipping"); return }
+        val users = PostgresUserRepository(db)
+        val teen = users.create("teen@tbb.org", "Teen", "2010-05-01", adult = false, passwordHash = "x", roles = emptyList())
+        val people = PostgresRegistrationRepository(db, history = PostgresPracticeRepository(db))
+        assertTrue(!people.removePerson(assertNotNull(users.findById(teen.id)?.personId)))
+    }
+
+    /** Runs [write] in a transaction that stays open while [meanwhile] starts, as when two requests overlap. */
+    private fun overlapping(write: () -> Unit, meanwhile: () -> Unit) {
+        val written = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val threads = Executors.newFixedThreadPool(2)
+        try {
+            val writing = threads.submit { transaction(db) { write(); written.countDown(); finish.await(10, TimeUnit.SECONDS) } }
+            assertTrue(written.await(10, TimeUnit.SECONDS))
+            val other = threads.submit(meanwhile)
+            Thread.sleep(300) // long enough for it to reach whatever it will wait for
+            finish.countDown()
+            writing.get(10, TimeUnit.SECONDS)
+            other.get(10, TimeUnit.SECONDS)
+        } finally {
+            threads.shutdownNow()
+        }
+    }
+
+    private fun PracticeRepository.startReview(person: String, day: Int = 500): PracticeSession {
+        val question = PracticeQuestionDto("item", PracticeKind.DETAIL, "item", "Who?", listOf("a", "b"), 0, answer = "a")
+        return createSession(PracticeSession(UUID.randomUUID().toString(), person, "acts", day, null, listOf(question), emptyMap(), false))
+    }
+
+    @Test
+    fun practiceBeingSavedSurvivesAMergeOrARosterRemoval() {
+        val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
+        with(stores) {
+            val parent = users.create("p@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList())
+            val keep = people.addPerson("Sam", "2015-05-01", parent.id).id
+            val merge = people.addPerson("Samuel", "2015-05-01", parent.id).id
+            val session = practice.startReview(merge)
+            overlapping(
+                write = { practice.recordAnswer(merge, session.id, 0, 0, true, 1000, null, 500) },
+                meanwhile = { people.mergePeople(keep, merge) },
+            )
+            assertEquals(mapOf("item" to MemoryState(1, 501)), practice.memory(keep, "acts"))
+            assertEquals(setOf(500), practice.completedDays(keep, "acts"))
+
+            val church = assertIs<CreateCongregationResult.Created>(congregations.create(
+                CreateCongregationRequest("First Church", "Waco", state = "TX", mailingAddress = "1 Main St", zip = "76701"), parent.id,
+            )).congregation
+            val team = assertNotNull(registrations.addTeam(church.id, "2027", "Team A"))
+            val rostered = assertIs<AddMemberResult.Added>(registrations.addMember(
+                team.id, UpsertRosterEntryRequest("Ruth", "2015-05-01", ShirtSize.YM, Gender.FEMALE),
+            )).entry
+            val ruth = assertNotNull(registrations.contestantIdForMember(rostered.id))
+            overlapping(write = { practice.startReview(ruth) }, meanwhile = { registrations.deleteMember(rostered.id) })
+            assertNotNull(practice.dailySession(ruth, "acts", 500))
+        }
+    }
+
+    @Test
+    fun practiceBeingSavedIsErasedWithTheAccount() {
+        val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
+        with(stores) {
+            val parent = users.create("p@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList())
+            val church = assertIs<CreateCongregationResult.Created>(congregations.create(
+                CreateCongregationRequest("First Church", "Waco", state = "TX", mailingAddress = "1 Main St", zip = "76701"), parent.id,
+            )).congregation
+            val team = assertNotNull(registrations.addTeam(church.id, "2027", "Team A"))
+            val rostered = assertIs<AddMemberResult.Added>(registrations.addMember(
+                team.id, UpsertRosterEntryRequest("Ruth", "2015-05-01", ShirtSize.YM, Gender.FEMALE),
+            )).entry
+            val ruth = assertIs<PersonClaimResult.Claimed>(people.claimPerson(rostered.claimCode, parent.id)).person.id
+            practice.startReview(ruth, day = 499)
+            overlapping(write = { practice.startReview(ruth, day = 500) }, meanwhile = { people.releaseAccount(parent.id) })
+            assertNull(practice.dailySession(ruth, "acts", 500))
+            assertTrue(!practice.hasHistory(ruth))
+        }
     }
 
     @Test

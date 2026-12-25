@@ -619,9 +619,10 @@ class InMemoryRegistrationRepository(
         memberDto(memberId)
     }
 
-    /** Drops a durable person once no entry (team or individual, any season) or practice references it. */
+    /** Drops a durable person once no entry (team or individual, any season), manager or practice references it. */
     private fun pruneContestantIfOrphaned(contestantId: String) {
-        if (!isRegistered(contestantId) && !history.hasHistory(contestantId)) contestants.remove(contestantId)
+        val used = isRegistered(contestantId) || contestants[contestantId]?.ownerUserId != null || history.hasHistory(contestantId)
+        if (!used) contestants.remove(contestantId)
     }
 
     private fun isRegistered(contestantId: String): Boolean =

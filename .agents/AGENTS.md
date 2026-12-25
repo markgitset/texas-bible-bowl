@@ -346,6 +346,10 @@ This renders the real pipeline without hitting Crossway.
   `site/content/privacy.md` (`/privacy/`) describes exactly this and
   what is collected — **update it whenever data collection or deletion behavior changes**; its
   `#deleting-your-account` section is the deletion URL listed in Play Console.
+- **Practice history hangs off `people`** (V8 `practice_*` and `find_verse_runs`; design in
+  `docs/practice-and-games.md`). Anything that writes practice, or merges, erases or deletes a person, calls
+  `lockPeople` first, so an answer being saved at that moment can't be lost or outlive an erasure. A person who
+  has practiced, or whom an account manages, is never cleaned up when a coach takes them off a roster.
 - **Password-reset email** (`POST /auth/forgot-password` → 6-digit code): outbound SMTP is
   configured entirely by env vars (`SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`, optional
   `SMTP_PORT`=587 and `SMTP_FROM`=username — fly secrets in prod). Unset → `LogOnlyEmailService`

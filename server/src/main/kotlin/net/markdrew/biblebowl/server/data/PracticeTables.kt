@@ -40,6 +40,7 @@ object FindVerseRunsTable : Table("find_verse_runs") {
     val total = integer("total")
     val right = integer("right_count")
     val elapsedMs = long("elapsed_ms")
+    val savedOrder = long("saved_order").databaseGenerated()
     override val primaryKey = PrimaryKey(id)
 }
 

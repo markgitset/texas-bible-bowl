@@ -12,6 +12,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.inList
+import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.isNotNull
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.isNull
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.lessEq
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.neq
@@ -26,7 +27,13 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsert
 
-/** Practice in Postgres. Calls made inside another repository's transaction on the same database join it. */
+/**
+ * Practice in Postgres. Calls made inside another repository's transaction on the same database join it.
+ *
+ * Everything that changes a person's practice locks their `people` row first ([lockPeople]), and so does everything
+ * that merges or removes people. Otherwise an answer being saved at that moment could be missed by a merge, or
+ * outlive the person's erasure.
+ */
 class PostgresPracticeRepository(private val db: Database) : PracticeRepository {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -48,6 +55,7 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
 
     /** Every write goes through here first, so this one table knows who has history (see the migration). */
     private fun ensureSettings(person: String, set: String) {
+        lockPeople(person)
         PracticeSettingsTable.insertIgnore {
             it[personId] = person
             it[studySet] = set
@@ -105,6 +113,7 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
     }
 
     override fun recordAnswer(
+        personId: String,
         sessionId: String,
         index: Int,
         attempt: Int,
@@ -113,9 +122,9 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
         division: Division?,
         today: Int,
     ): AnswerOutcome = transaction(db) {
-        // Locked until this commits, so the same answer sent twice at once is still counted once.
-        val session = PracticeSessionsTable.selectAll().where { PracticeSessionsTable.id eq sessionId }.forUpdate()
-            .singleOrNull()?.toSession() ?: return@transaction AnswerOutcome.OUT_OF_ORDER
+        // Held until this commits, so the same answer sent twice at once is still counted once.
+        lockPeople(personId)
+        val session = session(personId, sessionId) ?: return@transaction AnswerOutcome.OUT_OF_ORDER
         val question = session.questions.getOrNull(index) ?: return@transaction AnswerOutcome.OUT_OF_ORDER
         val tries = session.answers[index].orEmpty()
         if (attempt < tries.size) return@transaction AnswerOutcome.ALREADY_RECORDED
@@ -136,7 +145,7 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
         val before = PracticeMemoryTable.selectAll().where {
             (PracticeMemoryTable.personId eq session.personId) and (PracticeMemoryTable.studySet eq session.studySet) and
                 (PracticeMemoryTable.itemKey eq key)
-        }.forUpdate().singleOrNull()?.toMemoryState()
+        }.singleOrNull()?.toMemoryState()
         val after = before.afterAnswer(correct, today)
         PracticeMemoryTable.upsert {
             it[personId] = session.personId
@@ -204,7 +213,7 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
     override fun verseRuns(personId: String, studySet: String): List<VerseRun> = transaction(db) {
         FindVerseRunsTable.selectAll()
             .where { (FindVerseRunsTable.personId eq personId) and (FindVerseRunsTable.studySet eq studySet) }
-            .orderBy(FindVerseRunsTable.day, SortOrder.DESC)
+            .orderBy(FindVerseRunsTable.day to SortOrder.DESC, FindVerseRunsTable.savedOrder to SortOrder.DESC)
             .map {
                 VerseRun(
                     it[FindVerseRunsTable.id], it[FindVerseRunsTable.day], it[FindVerseRunsTable.total],
@@ -229,19 +238,21 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
     }
 
     override fun eraseRetired(currentStudySet: String, today: Int): Int = transaction(db) {
-        PracticeSettingsTable.update({ PracticeSettingsTable.studySet eq currentStudySet }) { it[retiredDay] = null }
+        PracticeSettingsTable.update({
+            (PracticeSettingsTable.studySet eq currentStudySet) and PracticeSettingsTable.retiredDay.isNotNull()
+        }) { it[retiredDay] = null }
         PracticeSettingsTable.update({
             (PracticeSettingsTable.studySet neq currentStudySet) and PracticeSettingsTable.retiredDay.isNull()
         }) { it[retiredDay] = today }
         val expired = PracticeSettingsTable.selectAll()
             .where { PracticeSettingsTable.retiredDay lessEq (today - RETIRED_PRACTICE_DAYS) }
             .map { it[PracticeSettingsTable.personId] to it[PracticeSettingsTable.studySet] }
+        lockPeople(*expired.map { it.first }.toTypedArray())
         expired.forEach { (person, set) -> erase(person, set) }
         expired.distinctBy { it.first }.size
     }
 
     private fun erase(person: String, set: String) {
-        // Sessions first: that waits for any answer still being saved, so what it remembered is deleted too.
         PracticeSessionsTable.deleteWhere { (personId eq person) and (studySet eq set) }
         PracticeMemoryTable.deleteWhere { (personId eq person) and (studySet eq set) }
         FindVerseRunsTable.deleteWhere { (personId eq person) and (studySet eq set) }
@@ -252,12 +263,16 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
         PracticeSettingsTable.selectAll().where { PracticeSettingsTable.personId eq personId }.any()
     }
 
-    override fun erase(personId: String): Unit = transaction(db) { studySetsOf(personId).forEach { erase(personId, it) } }
+    override fun erase(personId: String): Unit = transaction(db) {
+        lockPeople(personId)
+        studySetsOf(personId).forEach { erase(personId, it) }
+    }
 
     private fun studySetsOf(person: String): List<String> = PracticeSettingsTable.select(PracticeSettingsTable.studySet)
         .where { PracticeSettingsTable.personId eq person }.map { it[PracticeSettingsTable.studySet] }
 
     override fun merge(keepId: String, mergeId: String): Unit = transaction(db) {
+        lockPeople(keepId, mergeId)
         for (set in studySetsOf(mergeId)) {
             mergeSettings(keepId, mergeId, set)
             mergeMemory(keepId, mergeId, set)

@@ -3,6 +3,14 @@
 -- season's book is retired (practice_settings.retired_day). Days are epoch days, Central time. Study sets
 -- are strict StandardStudySet slugs ("acts").
 
+-- `users` is altered before anything touches `people`, the order signing up uses, so that a sign-up on the old
+-- server and this migration can't each wait for the other.
+--
+-- The PIN an adult sets to switch who is practicing on a shared device. Tries are counted here so that
+-- a four-digit PIN can't be guessed: five failures and only the account password works.
+ALTER TABLE users ADD COLUMN practice_pin_hash VARCHAR(512);
+ALTER TABLE users ADD COLUMN practice_pin_failures INTEGER DEFAULT 0 NOT NULL;
+
 -- One row per person and study set they have practiced in any way: every other write makes sure of it, so
 -- this is the one place that says who has practice history and when it was retired.
 CREATE TABLE practice_settings (
@@ -49,6 +57,7 @@ CREATE TABLE find_verse_runs (
     total INTEGER NOT NULL,
     right_count INTEGER NOT NULL,
     elapsed_ms BIGINT NOT NULL,
+    saved_order BIGINT GENERATED ALWAYS AS IDENTITY, -- which came last, within a day
     CONSTRAINT find_verse_runs_pkey PRIMARY KEY (id),
     CONSTRAINT fk_find_verse_runs_person_id__id FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
 );
@@ -68,8 +77,3 @@ CREATE TABLE question_stats (
     first_total_ms BIGINT DEFAULT 0 NOT NULL,
     CONSTRAINT question_stats_pkey PRIMARY KEY (study_set, question_key, division)
 );
-
--- The PIN an adult sets to switch who is practicing on a shared device. Tries are counted here so that
--- a four-digit PIN can't be guessed: five failures and only the account password works.
-ALTER TABLE users ADD COLUMN practice_pin_hash VARCHAR(512);
-ALTER TABLE users ADD COLUMN practice_pin_failures INTEGER DEFAULT 0 NOT NULL;

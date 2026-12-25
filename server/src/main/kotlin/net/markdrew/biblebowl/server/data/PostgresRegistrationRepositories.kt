@@ -26,6 +26,7 @@ import net.markdrew.biblebowl.api.graduationYearFor
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.isNotNull
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.isNull
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.neq
@@ -182,6 +183,7 @@ class PostgresRegistrationRepository(
             .singleOrNull()?.get(UsersTable.personId)
         val managedIds = PeopleTable.selectAll().where { PeopleTable.managedByUserId eq userId }
             .map { it[PeopleTable.id] }
+        lockPeople(*(managedIds + listOfNotNull(ownPersonId)).toTypedArray())
         UsersTable.update({ UsersTable.id eq userId }) { it[personId] = null }
         PeopleTable.update({ PeopleTable.managedByUserId eq userId }) { it[managedByUserId] = null }
         (managedIds + listOfNotNull(ownPersonId)).distinct().forEach { personId ->
@@ -230,6 +232,7 @@ class PostgresRegistrationRepository(
 
     override fun mergePeople(keepId: String, mergeId: String): MergeResult = transaction(db) {
         if (keepId == mergeId) return@transaction MergeResult.NotFound
+        lockPeople(keepId, mergeId)
         val keep = PeopleTable.selectAll().where { PeopleTable.id eq keepId }.singleOrNull()
             ?: return@transaction MergeResult.NotFound
         val merge = PeopleTable.selectAll().where { PeopleTable.id eq mergeId }.singleOrNull()
@@ -283,6 +286,7 @@ class PostgresRegistrationRepository(
     }
 
     override fun removePerson(personId: String): Boolean = transaction(db) {
+        lockPeople(personId)
         if (isRegistered(personId) || hasAccount(personId)) return@transaction false
         history.erase(personId)
         PeopleTable.deleteWhere { PeopleTable.id eq personId } > 0
@@ -485,15 +489,19 @@ class PostgresRegistrationRepository(
 
     private fun booleanTrue() = ParticipantsTable.id.isNotNull()
 
-    /** Drops a person once no registration references them, no account is them, and they've never practiced. */
+    /** Drops a person once no registration references them, no account is or manages them, and they've never practiced. */
     private fun prunePersonIfOrphaned(personId: String) {
-        val used = isRegistered(personId) || hasAccount(personId) || history.hasHistory(personId)
+        lockPeople(personId)
+        val used = isRegistered(personId) || hasAccount(personId) || isManaged(personId) || history.hasHistory(personId)
         if (!used) PeopleTable.deleteWhere { PeopleTable.id eq personId }
     }
 
     private fun isRegistered(personId: String): Boolean =
         ParticipantsTable.selectAll().where { ParticipantsTable.personId eq personId }.any() ||
             CheckoutDutiesTable.selectAll().where { CheckoutDutiesTable.personId eq personId }.any()
+
+    private fun isManaged(personId: String): Boolean =
+        PeopleTable.selectAll().where { (PeopleTable.id eq personId) and PeopleTable.managedByUserId.isNotNull() }.any()
 
     /** True when an account IS this person (managing them doesn't count). */
     private fun hasAccount(personId: String): Boolean =
@@ -1183,4 +1191,13 @@ class PostgresRegistrationRepository(
             paidAt = this[RegistrationsTable.paidAtEpochMs]?.let { java.time.Instant.ofEpochMilli(it).toString() },
         )
     }
+}
+
+/**
+ * Locks these people until the current transaction ends, always in the same order so that two callers can't each hold
+ * one the other needs. Unknown ids are ignored.
+ */
+internal fun lockPeople(vararg personIds: String) {
+    PeopleTable.select(PeopleTable.id).where { PeopleTable.id inList personIds.toList() }
+        .orderBy(PeopleTable.id).forUpdate().toList()
 }

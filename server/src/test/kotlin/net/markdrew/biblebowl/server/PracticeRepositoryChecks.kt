@@ -85,7 +85,7 @@ abstract class PracticeRepositoryChecks {
 
     private fun Stores.answer(
         session: PracticeSession, index: Int, correct: Boolean = true, attempt: Int = 0, ms: Long = 1000, on: Int = session.day,
-    ) = practice.recordAnswer(session.id, index, attempt, correct, ms, Division.JUNIOR, on)
+    ) = practice.recordAnswer(session.personId, session.id, index, attempt, correct, ms, Division.JUNIOR, on)
 
     /** A finished one-question daily review, the least that counts as having practiced. */
     private fun Stores.practiceOn(personId: String, day: Int = today) {
@@ -134,7 +134,9 @@ abstract class PracticeRepositoryChecks {
         val newer = VerseRun(UUID.randomUUID().toString(), today + 1, 10, 9, 250_000)
         assertTrue(practice.addVerseRun(sam, acts, older, null, emptyList()))
         assertTrue(practice.addVerseRun(sam, acts, newer, null, emptyList()))
-        assertEquals(listOf(newer, older), practice.verseRuns(sam, acts))
+        val sameDay = VerseRun(UUID.randomUUID().toString(), today + 1, 10, 4, 200_000)
+        assertTrue(practice.addVerseRun(sam, acts, sameDay, null, emptyList()))
+        assertEquals(listOf(sameDay, newer, older), practice.verseRuns(sam, acts), "newest first, within a day too")
     }
 
     @Test
@@ -146,6 +148,7 @@ abstract class PracticeRepositoryChecks {
         answer(session, 0)
         assertNull(practice.session(ruth, session.id))
         assertNull(practice.dailySession(ruth, acts, today))
+        assertEquals(OUT_OF_ORDER, practice.recordAnswer(ruth, session.id, 1, 0, true, 1000, null, today))
         assertEquals(emptyMap(), practice.memory(ruth, acts))
     }
 
@@ -189,7 +192,7 @@ abstract class PracticeRepositoryChecks {
         assertEquals(RECORDED, answer(session, 0, correct = false))
         assertEquals(OUT_OF_ORDER, answer(session, 0, attempt = 2))
         assertEquals(OUT_OF_ORDER, answer(session, 9), "there is no such question")
-        assertEquals(OUT_OF_ORDER, practice.recordAnswer("no such session", 0, 0, true, 1, null, today))
+        assertEquals(OUT_OF_ORDER, practice.recordAnswer(sam, "no such session", 0, 0, true, 1, null, today))
     }
 
     @Test
@@ -249,7 +252,7 @@ abstract class PracticeRepositoryChecks {
         answer(first, 0, correct = true, attempt = 1, ms = 2000)
         answer(practice.createSession(newSession(sam, day = today + 1, questions = 1)), 0, correct = true, ms = 1000)
         val ruths = practice.createSession(newSession(ruth, questions = 1))
-        practice.recordAnswer(ruths.id, 0, 0, true, 3000, null, today)
+        practice.recordAnswer(ruth, ruths.id, 0, 0, true, 3000, null, today)
         assertEquals(
             setOf(
                 QuestionTotals("question1", Division.JUNIOR, asked = 3, right = 2, totalMs = 7000, firstAsked = 1, firstRight = 0, firstTotalMs = 4000),
@@ -374,6 +377,28 @@ abstract class PracticeRepositoryChecks {
         assertEquals(listOf(samId), childrenOf(parentId))
         assertEquals(setOf(today), practice.completedDays(samId, acts))
         assertNull(people.personWithParticipations(ruthId), "someone who never practiced is still cleaned up")
+    }
+
+    @Test
+    fun rosterRemovalKeepsAChildTheirParentManages() = check {
+        val (_, teamId) = team()
+        val parentId = parent()
+        val rostered = addToTeam(teamId, "Sam")
+        val samId = assertIs<PersonClaimResult.Claimed>(people.claimPerson(rostered.claimCode, parentId)).person.id
+        assertTrue(registrations.deleteMember(rostered.id))
+        assertEquals(listOf(samId), childrenOf(parentId), "a coach can't take a child off their parent's account")
+    }
+
+    @Test
+    fun aCoachRenamingAChildLeavesTheirPracticeWithTheParent() = check {
+        val (_, teamId) = team()
+        val parentId = parent()
+        val rostered = addToTeam(teamId, "Jon")
+        val jonId = assertIs<PersonClaimResult.Claimed>(people.claimPerson(rostered.claimCode, parentId)).person.id
+        practiceOn(jonId)
+        registrations.updateMember(rostered.id, UpsertRosterEntryRequest("John", "2015-05-01", ShirtSize.YM, Gender.MALE))
+        assertEquals(listOf(jonId), childrenOf(parentId))
+        assertEquals(setOf(today), practice.completedDays(jonId, acts))
     }
 
     @Test

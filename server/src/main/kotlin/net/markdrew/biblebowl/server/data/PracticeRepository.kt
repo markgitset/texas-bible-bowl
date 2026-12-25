@@ -61,7 +61,7 @@ enum class AnswerOutcome {
     RECORDED,
     /** That try was already saved: a resend after a lost connection. Nothing changed. */
     ALREADY_RECORDED,
-    /** No such question, or an earlier try at it hasn't arrived. Nothing changed. */
+    /** No such question for this person, or an earlier try at it hasn't arrived. Nothing changed. */
     OUT_OF_ORDER,
 }
 
@@ -83,6 +83,7 @@ interface PracticeRepository : PersonHistory {
      * [today]; every try adds to the question's totals.
      */
     fun recordAnswer(
+        personId: String,
         sessionId: String,
         index: Int,
         attempt: Int,
@@ -164,6 +165,7 @@ class InMemoryPracticeRepository : PracticeRepository {
     }
 
     override fun recordAnswer(
+        personId: String,
         sessionId: String,
         index: Int,
         attempt: Int,
@@ -172,7 +174,7 @@ class InMemoryPracticeRepository : PracticeRepository {
         division: Division?,
         today: Int,
     ): AnswerOutcome = synchronized(lock) {
-        val session = sessions[sessionId] ?: return AnswerOutcome.OUT_OF_ORDER
+        val session = session(personId, sessionId) ?: return AnswerOutcome.OUT_OF_ORDER
         val question = session.questions.getOrNull(index) ?: return AnswerOutcome.OUT_OF_ORDER
         val tries = session.answers[index].orEmpty()
         if (attempt < tries.size) return AnswerOutcome.ALREADY_RECORDED
