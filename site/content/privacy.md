@@ -3,7 +3,7 @@ title: "Privacy Policy"
 description: "What information Texas Bible Bowl collects through its website and app, how it is used, and how to delete your account."
 ---
 
-*Effective November 14, 2026*
+*Effective December 25, 2026*
 
 Texas Bible Bowl is operated by Bridges to the World, a 501(c)(3) non-profit organization doing
 business as Texas Bible Bowl ("we", "us"). This policy covers the website at texasbiblebowl.org,
@@ -36,6 +36,18 @@ and event staff add to it:
 - cabin and tribe assignments at the event;
 - a tester number and the scores you earn in each round.
 
+**If you use Practice**, which needs an account, we store for each person who practices:
+
+- the name and birthdate you enter for a child or another person you add;
+- the last chapter they have studied;
+- their answers: which questions they were asked, whether each try was right, how long it took, the
+  days they practiced, and their Find the Verse results.
+
+We also store the 4-digit PIN you choose for switching between people, as a one-way hash, and a list
+of the devices you have handed to a child, so that you can sign them out. We count how often each
+question is answered correctly in each age division. Those totals hold no names and don't show who
+answered.
+
 **If you contribute to the question bank**, we store the questions you submit and the votes you
 cast, linked to your account. Questions appear to other users with your display name.
 
@@ -43,8 +55,9 @@ cast, linked to your account. Questions appear to other users with your display 
 time, and your IP address. We use these to keep the service running and to limit abuse.
 
 **On your device.** The website keeps a few items in your browser's local storage: your sign-in
-token so you stay signed in, a copy of the current season's details so pages load quickly, and
-your quiz sound preference. The Android app stores your quiz sound preference. We set no
+token so you stay signed in, a copy of the current season's details so pages load quickly, your
+quiz sound preference, and who is practicing: their name, their division, and on a device handed to a
+child, a token that opens only that child's practice. The Android app stores your quiz sound preference. We set no
 advertising or tracking cookies.
 
 **What we don't collect.** The Android app asks for no device permissions beyond internet access:
@@ -54,6 +67,8 @@ donations are handled entirely by PayPal.
 ## How we use it
 
 - To run the event: registration, team rosters, housing, check-in, scoring and awards.
+- To choose what each person practices next, and to show their progress.
+- To see which questions are easy and which are hard.
 - To provide your account, and to email you a code when you ask to reset your password.
 - To contact coaches and adult participants about the event.
 - To show contestants and their parents their own scores once scores are released.
@@ -66,6 +81,9 @@ We do not use your information for advertising, and we do not sell or rent it to
 - **Event staff and volunteers** who need it for their job: registrars, graders, housing and
   tribe coordinators, and administrators.
 - **Your coach**, for the people registered with your congregation.
+- **Practice results** are shown only to the person practicing and to the account that manages them.
+  Coaches and event staff can't see them in the app. Registrars can look up the name and birthdate of
+  someone you add for practice, as they can for anyone on a registration.
 - **Other users of the app** see only your display name, on questions you contributed. Scores
   are visible to the contestant, to whoever manages their registration, and to event staff.
 - **Service providers** that host the service for us: Fly.io (servers), Neon (database) and our
@@ -85,8 +103,13 @@ albums are hosted on Google Photos and open on Google's site.
 Texas Bible Bowl is a youth event, so much of the information we hold is about children. Nearly
 all of it is given to us by a coach or a parent when a congregation registers.
 
-Children under 13 cannot create an account, and we do not knowingly collect personal information
-from them directly. A parent or guardian can create their own account and link it to their child's
+Children under 13 cannot create an account. They can practice only when an adult adds them to the
+adult's own account, or links their registration to it, and then hands them a device. From then on we
+store the child's answers, as described under Practice above. We ask the child for nothing else, and
+that device opens nothing but their practice. The adult can see the results, erase them or sign the
+device out at any time.
+
+A parent or guardian can create their own account and link it to their child's
 registration with the code from the child's coach, then follow the registration and scores for
 them. If you are a parent or guardian and want to see, correct or delete what we hold about your child, email us and
 we will do so.
@@ -95,8 +118,15 @@ we will do so.
 
 - **Accounts** are kept until you delete them.
 - **Event records** — registrations, rosters and results — are kept as the event's history.
+- **Practice results** are erased about 60 days after the season moves on to another book.
 - **Password-reset codes** expire after 15 minutes.
 - **Server logs** are kept by our hosting provider for a limited time.
+
+## Erasing practice
+
+Sign in, open [Practice](/app/#practice/people), and choose **Erase practice** beside a person's name.
+Everything they have practiced is erased at once. If they were never registered for an event, **Remove**
+erases their practice and removes their name and birthdate too.
 
 ## Deleting your account
 
@@ -111,7 +141,9 @@ You will be asked for your password to confirm. If you cannot sign in, email
 will delete it for you.
 
 **What is deleted:** your sign-in, email address, display name, password, contact details and
-roles. People you added to your account who were never registered for an event are deleted too.
+roles. People you added to your account who were never registered for an event are deleted too. So is
+the practice of everyone on your account, except someone who also has their own account: they keep
+theirs. Devices you handed to a child stop working.
 This happens immediately and cannot be undone.
 
 **What is kept:**

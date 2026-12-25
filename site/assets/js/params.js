@@ -199,7 +199,7 @@
       var signOut = slot.querySelector("button.dropdown-item");
       if (signOut) {
         signOut.addEventListener("click", function () {
-          ["tbb.token", "tbb.navHtml"].forEach(function (k) {
+          ["tbb.token", "tbb.navHtml", "tbb.practiceToken", "tbb.practicePerson"].forEach(function (k) {
             localStorage.removeItem(k);
           });
           slot.classList.remove("dropdown");

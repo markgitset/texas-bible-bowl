@@ -358,6 +358,13 @@ This renders the real pipeline without hitting Crossway.
   either token may use go in `authenticate(null, PRACTICE_AUTH)` and start with `practiceCaller` and
   `practicePerson`; everything else stays in a plain `authenticate`, which refuses it. A wrong PIN or password
   there is 403, never 401: 401 tells the app that the device is signed out.
+- **Practice on the web** (`#practice`, `/review`, `/chapter/…`, `/find-the-verse`, `/progress`, `/people`):
+  `practiceAccess` in Season settings is Off, By link (the pages work but nothing links to them) or On.
+  `PracticeDevice` holds who is practicing in this browser, and an adult signing in ends a child's access there. The
+  quizzes and the review share `QuestionCard`, so check all of them after changing it. `ReviewRun` (`:generation`) sets
+  the order missed questions come back in; `AnswerSender` (`:client`) sends answers in order and keeps trying while offline.
+- **Practice text stays within the ESV license**: a session holds at most 20 short questions, and Find the Verse sends ten
+  quotations. The question text saved with a session is erased with the rest of a retired book's practice.
 - **Password-reset email** (`POST /auth/forgot-password` → 6-digit code): outbound SMTP is
   configured entirely by env vars (`SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`, optional
   `SMTP_PORT`=587 and `SMTP_FROM`=username — fly secrets in prod). Unset → `LogOnlyEmailService`
