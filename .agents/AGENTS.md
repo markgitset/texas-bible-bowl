@@ -329,7 +329,7 @@ This renders the real pipeline without hitting Crossway.
   quizzes' `PlaceQuestion.repeatNote`, shown before moving on). Never drop repeats or short items to
   dodge ambiguity. Covers the headings/verses quizzes, R4/R5 practice tests, heading flashcards,
   the headings exports and the verse decks; the community bank (`BankQuestion`) is outside it.
-  **Exception:** Find the Verse (the R1 practice test) leaves out any quotation whose wording appears
+  **Exception:** Find the Verse (the R1 practice test and in practice) leaves out any quotation whose wording appears
   more than once in the set, even inside a longer verse (`uniqueQuotations`) — Mark, 2026-12-24.
 - **Account deletion** (`POST /auth/delete-account`, password-confirmed; Google Play requires it
   in-app and on the web): the `users` row is **scrubbed, not removed** — questions, scores and
@@ -347,11 +347,14 @@ This renders the real pipeline without hitting Crossway.
   what is collected — **update it whenever data collection or deletion behavior changes**; its
   `#deleting-your-account` section is the deletion URL listed in Play Console.
 - **Practice history hangs off `people`** (V8 `practice_*` and `find_verse_runs`; design in
-  `docs/practice-and-games.md`). Anything that writes practice, or merges, erases or deletes a person, calls
-  `lockPeople` first, so an answer being saved at that moment can't be lost or outlive an erasure. A person who
-  has practiced, or whom an account manages, is never cleaned up when a coach takes them off a roster.
+  `docs/practice-and-games.md`). Delete an account with `closeAccount`, never
+  `deleteAccount` alone. Anything that writes practice, or merges, erases or deletes a person, calls `lockPeople`
+  first, so an answer being saved at that moment can't be lost or outlive an erasure. A person who has practiced, or
+  whom an account manages, is never cleaned up when a coach takes them off a roster.
 - **A child's device holds a practice token, not an account token** (`JwtService.issuePractice`): it opens one
-  person's practice and nothing else, and stops working when that person leaves the account. Practice routes that
+  person's practice and nothing else, and stops working when that person leaves the account or an adult signs the
+  account's devices out. The token names a `practice_devices` row (V9), never the person, because merging two people
+  deletes one of them; for the same reason the device calls itself `me` in paths. Practice routes that
   either token may use go in `authenticate(null, PRACTICE_AUTH)` and start with `practiceCaller` and
   `practicePerson`; everything else stays in a plain `authenticate`, which refuses it. A wrong PIN or password
   there is 403, never 401: 401 tells the app that the device is signed out.

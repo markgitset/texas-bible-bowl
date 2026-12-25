@@ -103,7 +103,7 @@ fun Route.practiceRoutes(
     }
 
     suspend fun RoutingContext.person(): PersonWithParticipationsDto? {
-        val caller = practiceCaller(users, seasons, people) ?: return null
+        val caller = practiceCaller(users, seasons, people, practice) ?: return null
         onRequest(today())
         return practicePerson(caller, people)
     }

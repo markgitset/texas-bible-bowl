@@ -1,5 +1,10 @@
 package net.markdrew.biblebowl.server
 
+import net.markdrew.biblebowl.api.ClaimPersonResponse
+import net.markdrew.biblebowl.api.PersonRelation
+import net.markdrew.biblebowl.api.PracticeHomeDto
+import net.markdrew.biblebowl.api.ChapterDto
+import kotlin.test.assertNotNull
 import io.ktor.client.request.request
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -186,6 +191,33 @@ class PracticePeopleRoutesTest {
         assertEquals(HttpStatusCode.Unauthorized, switchPeople(family.childToken, SwitchRequest(pin = PIN)).status)
     }
 
+    @Test
+    fun aParentCanSignOutEveryChildsDevice() = world {
+        val family = family()
+        val sister = add(family.parentToken, "Ann Parent")
+        val sisterToken = device(family.parentToken, sister.id).ok<PracticeDeviceResponse>().token
+        val others = family("other@tbb.org")
+        assertEquals(HttpStatusCode.Unauthorized, send(HttpMethod.Delete, "/practice/devices", family.childToken).status)
+        send(HttpMethod.Get, "/practice/people/me", family.childToken).ok<PracticeHomeDto>()
+
+        assertEquals(HttpStatusCode.NoContent, send(HttpMethod.Delete, "/practice/devices", family.parentToken).status)
+        for (token in listOf(family.childToken, sisterToken)) {
+            assertEquals(HttpStatusCode.Unauthorized, send(HttpMethod.Get, "/practice/people/me", token).status)
+            assertEquals(HttpStatusCode.Unauthorized, switchPeople(token, SwitchRequest(pin = PIN)).status)
+        }
+        send(HttpMethod.Get, "/practice/people/me", others.childToken).ok<PracticeHomeDto>()
+        list(family.parentToken)
+        device(family.parentToken, sister.id).ok<PracticeDeviceResponse>()
+    }
+
+    @Test
+    fun meIsOnlyForAChildsDevice() = world {
+        assertEquals(
+            HttpStatusCode.NotFound to "person_not_found",
+            send(HttpMethod.Get, "/practice/people/me", family().parentToken).refused(),
+        )
+    }
+
     // --- switching ----------------------------------------------------------------------
 
     @Test
@@ -197,6 +229,10 @@ class PracticePeopleRoutesTest {
         val switched = switch(family.childToken, SwitchRequest(pin = PIN, personId = sister.id)).ok<PracticeDeviceResponse>()
         assertEquals(sister, switched.person)
         assertEquals(HttpStatusCode.Unauthorized, send(HttpMethod.Get, "/auth/me", switched.token).status)
+        assertEquals(
+            HttpStatusCode.Unauthorized, send(HttpMethod.Get, "/practice/people/me", family.childToken).status,
+            "the token it had before is finished with",
+        )
         val parent = switch(switched.token, SwitchRequest(pin = PIN, personId = listed.people[0].id)).ok<PracticeDeviceResponse>()
         assertEquals(HttpStatusCode.Unauthorized, send(HttpMethod.Get, "/auth/me", parent.token).status, "the PIN never opens the account")
     }
@@ -312,6 +348,43 @@ class PracticePeopleRoutesTest {
     }
 
     @Test
+    fun aChildsDeviceKeepsWorkingWhenTheirRegistrationIsClaimed() = world {
+        val family = family()
+        practiced(family.child.id)
+        send(HttpMethod.Post, "/people/claim", family.parentToken, ClaimPersonRequest(roster("Sam Parent", "2015-05-01").claimCode))
+        val home = send(HttpMethod.Get, "/practice/people/me", family.childToken).ok<PracticeHomeDto>()
+        assertEquals(ChapterDto("ACT", 9), home.through)
+        assertTrue(home.person.registered)
+        assertEquals(
+            HttpStatusCode.NotFound to "person_not_found",
+            send(HttpMethod.Get, "/practice/people/${family.child.id}", family.childToken).refused(), "the person they were is gone",
+        )
+        switchPeople(family.childToken, SwitchRequest(pin = PIN)).ok<PracticePeopleResponse>()
+    }
+
+    @Test
+    fun aRegistrarsMergeIntoAnotherFamilyStopsTheDevice() = world {
+        val family = family()
+        val theirs = add(token(account("b@tbb.org")), "Sam Parent")
+        val registrar = token(account("registrar@tbb.org", role = Role.ADMIN))
+        send(HttpMethod.Post, "/admin/people/merge", registrar, MergePeopleRequest(keepId = theirs.id, mergeId = family.child.id))
+        assertEquals(HttpStatusCode.Unauthorized, send(HttpMethod.Get, "/practice/people/me", family.childToken).status)
+    }
+
+    @Test
+    fun aTeenWhoClaimsTheirOwnRegistrationStaysOnePerson() = world {
+        val teen = account("teen@tbb.org", "Terry Teen", adult = false)
+        val token = token(teen)
+        practiced(list(token).people.single().id)
+        val entry = roster("Terry Teen", assertNotNull(teen.birthdate))
+        val claim = send(HttpMethod.Post, "/people/claim", token, ClaimPersonRequest(entry.claimCode)).ok<ClaimPersonResponse>()
+        assertEquals(PersonRelation.SELF, claim.relation)
+        val me = list(token).people.single()
+        assertEquals(true to true, me.isSelf to me.registered)
+        assertEquals(ChapterRef(Book.ACT, 9), studied(me.id))
+    }
+
+    @Test
     fun aDifferentBirthdayLeavesTwo() = world {
         val family = family()
         val entry = roster("Sam Parent", "2015-05-02")
@@ -334,7 +407,7 @@ class PracticePeopleRoutesTest {
         val token = token(adult)
         val old = list(token).people.single().id
         practiced(old)
-        val keep = people.addPerson("Alex Adult", null, adult.id).id
+        val keep = assertNotNull(people.addPerson("Alex Adult", null, adult.id)).id
         val registrar = token(account("registrar@tbb.org", role = Role.ADMIN))
         send(HttpMethod.Post, "/admin/people/merge", registrar, MergePeopleRequest(keepId = keep, mergeId = old))
         val me = list(token).people.single()

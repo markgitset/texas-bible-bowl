@@ -1,5 +1,11 @@
 package net.markdrew.biblebowl.server
 
+import io.ktor.client.HttpClient
+import net.markdrew.biblebowl.api.ClaimPersonResponse
+import net.markdrew.biblebowl.api.PersonRelation
+import net.markdrew.biblebowl.server.data.UserRecord
+import net.markdrew.biblebowl.server.data.UserRepository
+import net.markdrew.biblebowl.server.data.closeAccount
 import net.markdrew.biblebowl.api.CreateCongregationRequest
 import net.markdrew.biblebowl.api.ContactInfoDto
 import net.markdrew.biblebowl.api.ContactPreference
@@ -298,8 +304,8 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
         val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
         with(stores) {
             val parent = users.create("p@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList())
-            val keep = people.addPerson("Sam", "2015-05-01", parent.id).id
-            val merge = people.addPerson("Samuel", "2015-05-01", parent.id).id
+            val keep = assertNotNull(people.addPerson("Sam", "2015-05-01", parent.id)).id
+            val merge = assertNotNull(people.addPerson("Samuel", "2015-05-01", parent.id)).id
             val session = practice.startReview(merge)
             overlapping(
                 write = { practice.recordAnswer(merge, session.id, 0, 0, true, 1000, null, 500) },
@@ -321,53 +327,129 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
         }
     }
 
+    /** One adult account, "val@tbb.org", calling a server on the real database. */
+    private class Claiming(val stores: Stores, val adult: UserRecord, val api: HttpClient) {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        suspend fun people() = json.decodeFromString<PracticePeopleResponse>(api.get("/practice/people").bodyAsText()).people
+        suspend fun claim(code: String): PersonRelation =
+            json.decodeFromString<ClaimPersonResponse>(api.post("/people/claim") { setBody(ClaimPersonRequest(code)) }.bodyAsText()).relation
+    }
+
+    private fun claiming(name: String, test: suspend Claiming.() -> Unit) {
+        val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
+        val open = DEFAULT_SEASON.copy(practiceAccess = PracticeAccess.ON, registrationEnabled = true)
+        val jwt = JwtService(secret = "test-secret")
+        val adult = stores.users.create("val@tbb.org", name, null, adult = true, passwordHash = "x", roles = listOf(RoleGrant(Role.ADMIN)))
+        testApplication {
+            application {
+                module(
+                    stores.users, jwt = jwt, seasons = InMemorySeasonRepository(open), congregations = stores.congregations,
+                    practice = stores.practice, registrations = stores.registrations,
+                )
+            }
+            val api = createClient {
+                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) }
+                defaultRequest {
+                    contentType(ContentType.Application.Json)
+                    header(HttpHeaders.Authorization, "Bearer ${jwt.issue(adult.id, adult.email)}")
+                }
+            }
+            Claiming(stores, adult, api).test()
+        }
+    }
+
+    /** Registers a guest whose contact email is "val@tbb.org"; returns their person id and claim code. */
+    private fun Claiming.guest(name: String): Pair<String, String> {
+        val church = assertIs<CreateCongregationResult.Created>(stores.congregations.create(
+            CreateCongregationRequest("First Church", "Waco", state = "TX", mailingAddress = "1 Main St", zip = "76701"), adult.id,
+        )).congregation
+        stores.registrations.addGuest(church.id, "2027", UpsertGuestRequest(
+            name, ShirtSize.AM, gender = Gender.FEMALE, contact = ContactInfoDto(email = "val@tbb.org"),
+        ))
+        return transaction(db) {
+            PeopleTable.selectAll().where { PeopleTable.name eq name }.single()
+                .let { it[PeopleTable.id] to it[PeopleTable.claimCode] }
+        }
+    }
+
+    // Signed up before being registered, so there are two of them until they claim the registration.
     @Test
-    fun anAdultsPracticeFollowsThemThroughAClaimAndAMerge() {
+    fun anAdultsPracticeFollowsThemThroughAClaimAndAMerge() = claiming("Val") {
+        val before = assertNotNull(adult.personId)
+        stores.practice.startReview(before)
+        val (registered, code) = guest("Val Volunteer")
+        assertEquals(before, people().single().id)
+
+        assertEquals(PersonRelation.SELF, claim(code))
+        assertEquals(Triple(registered, true, true), people().single().let { Triple(it.id, it.isSelf, it.registered) })
+        assertNotNull(stores.practice.dailySession(registered, "acts", 500))
+
+        val corrected = assertNotNull(stores.people.addPerson("Valerie Volunteer", null, adult.id)).id
+        api.post("/admin/people/merge") { setBody(MergePeopleRequest(keepId = corrected, mergeId = registered)) }
+        assertEquals(corrected to true, people().single().let { it.id to it.isSelf })
+        assertNotNull(stores.practice.dailySession(corrected, "acts", 500))
+    }
+
+    // A coach may register a child, or a spouse, under the parent's email and without a birthday.
+    @Test
+    fun claimingSomeoneElseUnderYourEmailLeavesYouYourself() = claiming("Val Volunteer") {
+        val me = assertNotNull(adult.personId)
+        stores.practice.startReview(me)
+        val (timmy, code) = guest("Timmy Volunteer")
+        assertEquals(PersonRelation.MANAGED, claim(code))
+        assertEquals(listOf(me to true, timmy to false), people().map { it.id to it.isSelf })
+        assertNotNull(stores.practice.dailySession(me, "acts", 500))
+        assertTrue(!stores.practice.hasHistory(timmy))
+    }
+
+    @Test
+    fun twoAccountsClaimingOnePersonAtOnceCannotBothHaveThem() {
         val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
         with(stores) {
-            val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-            val open = DEFAULT_SEASON.copy(practiceAccess = PracticeAccess.ON, registrationEnabled = true)
-            val jwt = JwtService(secret = "test-secret")
-            // Signed up before being registered, so there are two of them until they claim the registration.
-            val adult = users.create("val@tbb.org", "Val", null, adult = true, passwordHash = "x", roles = listOf(RoleGrant(Role.ADMIN)))
-            val before = assertNotNull(adult.personId)
-            practice.startReview(before)
-            val church = assertIs<CreateCongregationResult.Created>(congregations.create(
-                CreateCongregationRequest("First Church", "Waco", state = "TX", mailingAddress = "1 Main St", zip = "76701"), adult.id,
-            )).congregation
-            registrations.addGuest(church.id, "2027", UpsertGuestRequest(
-                "Val Volunteer", ShirtSize.AM, gender = Gender.FEMALE, contact = ContactInfoDto(email = "val@tbb.org"),
-            ))
-            val (registered, code) = transaction(db) {
-                PeopleTable.selectAll().where { PeopleTable.name eq "Val Volunteer" }.single()
-                    .let { it[PeopleTable.id] to it[PeopleTable.claimCode] }
-            }
-            testApplication {
-                application {
-                    module(
-                        users, jwt = jwt, seasons = InMemorySeasonRepository(open), congregations = congregations,
-                        practice = practice, registrations = registrations,
-                    )
-                }
-                val api = createClient {
-                    install(ContentNegotiation) { json(json) }
-                    defaultRequest {
-                        contentType(ContentType.Application.Json)
-                        header(HttpHeaders.Authorization, "Bearer ${jwt.issue(adult.id, adult.email)}")
-                    }
-                }
-                suspend fun me() = json.decodeFromString<PracticePeopleResponse>(api.get("/practice/people").bodyAsText()).people.single()
-                assertEquals(before, me().id)
+            val (mom, dad) = listOf("mom@tbb.org", "dad@tbb.org")
+                .map { users.create(it, "Parent", null, adult = true, passwordHash = "x", roles = emptyList()).id }
+            val sam = assertNotNull(people.addPerson("Sam", "2015-05-01", mom))
+            transaction(db) { PeopleTable.update({ PeopleTable.id eq sam.id }) { it[managedByUserId] = null } }
+            val code = assertNotNull(sam.claimCode)
+            overlapping(
+                write = { assertIs<PersonClaimResult.Claimed>(people.claimPerson(code, mom)) },
+                meanwhile = { assertIs<PersonClaimResult.AlreadyClaimed>(people.claimPerson(code, dad)) },
+            )
+            assertTrue(people.manages(mom, sam.id))
+        }
+    }
 
-                api.post("/people/claim") { setBody(ClaimPersonRequest(code)) }
-                assertEquals(Triple(registered, true, true), me().let { Triple(it.id, it.isSelf, it.registered) })
-                assertNotNull(practice.dailySession(registered, "acts", 500))
-
-                val corrected = people.addPerson("Valerie Volunteer", null, adult.id).id
-                api.post("/admin/people/merge") { setBody(MergePeopleRequest(keepId = corrected, mergeId = registered)) }
-                assertEquals(corrected to true, me().let { it.id to it.isSelf })
-                assertNotNull(practice.dailySession(corrected, "acts", 500))
+    @Test
+    fun nobodyIsAddedToAnAccountBeingDeleted() {
+        val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
+        with(stores) {
+            fun parent() = users.create("p@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList()).id
+            val leaving = parent()
+            overlapping(
+                write = { users.deleteAccount(leaving) },
+                meanwhile = { assertNull(people.addPerson("Sam", "2015-05-01", leaving)) },
+            )
+            // Added after the people were released, but before the account was gone.
+            val second = parent()
+            val slow = object : UserRepository by users {
+                override fun deleteAccount(userId: String): Boolean {
+                    assertNotNull(people.addPerson("Sam", "2015-05-01", userId))
+                    return users.deleteAccount(userId)
+                }
             }
+            slow.closeAccount(second, people)
+            assertEquals(emptyList(), people.searchPeople("Sam"))
+        }
+    }
+
+    @Test
+    fun deletingAnAccountForgetsItsDevices() {
+        val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
+        with(stores) {
+            val parent = users.create("p@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList())
+            val device = practice.addDevice(parent.id, assertNotNull(people.addPerson("Sam", "2015-05-01", parent.id)).id)
+            users.deleteAccount(parent.id)
+            assertNull(practice.device(device))
         }
     }
 

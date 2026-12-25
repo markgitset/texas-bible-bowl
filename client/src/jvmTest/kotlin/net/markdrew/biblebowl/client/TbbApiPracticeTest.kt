@@ -38,6 +38,7 @@ class TbbApiPracticeTest {
         "POST /practice/people/p1/device" to device,
         "DELETE /practice/people/p1/history" to "",
         "DELETE /practice/people/p1" to "",
+        "DELETE /practice/devices" to "",
         "POST /practice/switch/people" to people,
         "POST /practice/switch" to device,
         "GET /practice/people/p1" to home,
@@ -50,12 +51,15 @@ class TbbApiPracticeTest {
         "POST /practice/people/p1/find-the-verse/runs" to """{"date":"2027-01-04","total":1,"right":1,"elapsedMs":5}""",
     )
 
+    /** On a child's own device the person is always "me". */
+    private fun replyTo(call: String) = replies[call] ?: replies[call.replace("/people/me", "/people/p1")]
+
     private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             val call = "${exchange.requestMethod} ${exchange.requestURI}"
             val token = exchange.requestHeaders.getFirst("Authorization")?.removePrefix("Bearer ")
             sent += Sent(call, token, exchange.requestBody.readAllBytes().decodeToString())
-            val reply = replies[call]
+            val reply = replyTo(call)
             exchange.responseHeaders.add("Content-Type", "application/json")
             when {
                 reply == null -> exchange.sendResponseHeaders(404, -1)
@@ -110,6 +114,7 @@ class TbbApiPracticeTest {
         assertEquals("child456", api.practiceDevice("p1").token)
         api.erasePractice("p1")
         api.removePracticePerson("p1")
+        api.signOutPracticeDevices()
         assertEquals(
             listOf(
                 Sent("GET /practice/people", "adult123", ""),
@@ -118,6 +123,7 @@ class TbbApiPracticeTest {
                 Sent("POST /practice/people/p1/device", "adult123", ""),
                 Sent("DELETE /practice/people/p1/history", "adult123", ""),
                 Sent("DELETE /practice/people/p1", "adult123", ""),
+                Sent("DELETE /practice/devices", "adult123", ""),
             ),
             sent,
         )
@@ -144,7 +150,8 @@ class TbbApiPracticeTest {
         api.practiceSwitchPeople(SwitchRequest(pin = "4821"))
         api.practiceSwitch(SwitchRequest(pin = "4821", personId = "p1"))
         assertEquals(setOf<String?>("child456"), sent.map { it.token }.toSet())
-        assertEquals(practicePaths + listOf("POST /practice/switch/people", "POST /practice/switch"), sent.map { it.call })
+        val asMe = practicePaths.map { it.replace("/p1", "/me") }
+        assertEquals(asMe + listOf("POST /practice/switch/people", "POST /practice/switch"), sent.map { it.call })
 
         sent.clear()
         api.me()

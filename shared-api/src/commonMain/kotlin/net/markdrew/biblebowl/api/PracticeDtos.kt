@@ -81,6 +81,9 @@ data class SwitchRequest(
     val newPin: String? = null,
 )
 
+/** On a child's own device, the person id that means whoever the device belongs to. */
+const val PRACTICE_DEVICE_PERSON = "me"
+
 /** A [token] that opens [person]'s practice and nothing else. */
 @Serializable
 data class PracticeDeviceResponse(val token: String, val person: PracticePersonDto)

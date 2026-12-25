@@ -1,5 +1,7 @@
 package net.markdrew.biblebowl.server.routes
 
+import net.markdrew.biblebowl.api.PersonWithParticipationsDto
+import net.markdrew.biblebowl.server.data.withSingleSpaces
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.receive
@@ -63,12 +65,10 @@ fun Route.peopleRoutes(
             when (val result = people.claimPerson(code, user.id)) {
                 is PersonClaimResult.Claimed -> {
                     val person = result.person
-                    // An adult person whose email matches this account IS this account (self-claim);
-                    // everyone else is managed (a parent claiming a child).
-                    val isSelf = person.isAdult &&
-                        person.email?.equals(user.email, ignoreCase = true) == true
+                    val own = user.personId?.let(people::personWithParticipations)
+                    val isSelf = isAccountHolder(person, user, own?.person)
                     val relation = if (isSelf) PersonRelation.SELF else PersonRelation.MANAGED
-                    joinAlreadyAdded(user, person, isSelf, users, people)
+                    joinAlreadyAdded(user, person, own.takeIf { isSelf }, users, people)
                     if (isSelf) users.linkPerson(user.id, person.id)
                     call.respond(ClaimPersonResponse(person.copy(relation = relation), relation))
                 }
@@ -140,23 +140,36 @@ fun Route.peopleRoutes(
 }
 
 /**
- * Merges into the just-[claimed] person whoever [user] already had for them: the account's own person when it's a
- * self-claim, otherwise the children with the same name and birthday. Someone with a registration of their own is
- * left for a registrar to judge.
+ * Whether the just-[claimed] person is the holder of the account themselves; anyone else is managed, as a parent
+ * manages a child. [own] is the person the account is already linked to.
+ *
+ * An adult under the account's email address is not enough, because a coach may enter a child or a spouse under a
+ * parent's email and leave the birthday blank, which means "adult". The first name has to match too. A person with a
+ * birthday, such as a teen with their own account, needs the same full name and birthday.
+ */
+private fun isAccountHolder(claimed: PersonDto, user: UserRecord, own: PersonDto?): Boolean {
+    if (own?.id == claimed.id) return true
+    if (own != null && claimed.isNamed(own.name, own.birthdate)) return true
+    val sameFirstName = firstName(claimed.name).equals(firstName(own?.name ?: user.displayName), ignoreCase = true)
+    return claimed.isAdult && claimed.email?.equals(user.email, ignoreCase = true) == true && sameFirstName
+}
+
+private fun firstName(name: String) = name.withSingleSpaces().substringBefore(' ')
+
+/**
+ * Merges into the just-[claimed] person whoever [user] already had for them: [own], the account's own person, when
+ * they are the account holder, otherwise the children with the same name and birthday. Someone with a registration of
+ * their own is left for a registrar to judge.
  */
 private fun joinAlreadyAdded(
     user: UserRecord,
     claimed: PersonDto,
-    isSelf: Boolean,
+    own: PersonWithParticipationsDto?,
     users: UserRepository,
     people: PeopleRepository,
 ) {
-    val same = if (isSelf) {
-        listOfNotNull(user.personId?.let(people::personWithParticipations))
-    } else {
-        people.peopleManagedBy(user.id)
-            .filter { it.person.id != user.personId && it.person.isNamed(claimed.name, claimed.birthdate) }
-    }
+    val same = listOfNotNull(own) + people.peopleManagedBy(user.id)
+        .filter { it.person.id != user.personId && it.person.isNamed(claimed.name, claimed.birthdate) }
     for ((person, participations) in same) {
         if (person.id == claimed.id || participations.isNotEmpty()) continue
         if (people.mergePeople(keepId = claimed.id, mergeId = person.id) is MergeResult.Merged) {

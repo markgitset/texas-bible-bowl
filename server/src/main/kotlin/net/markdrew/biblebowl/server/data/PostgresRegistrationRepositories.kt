@@ -172,10 +172,12 @@ class PostgresRegistrationRepository(
     override fun claimPerson(code: String, userId: String): PersonClaimResult = transaction(db) {
         val row = PeopleTable.selectAll().where { PeopleTable.claimCode eq code }.singleOrNull()
             ?: return@transaction PersonClaimResult.NotFound
-        val manager = row[PeopleTable.managedByUserId]
-        if (manager != null && manager != userId) return@transaction PersonClaimResult.AlreadyClaimed
-        PeopleTable.update({ PeopleTable.id eq row[PeopleTable.id] }) { it[managedByUserId] = userId }
-        PersonClaimResult.Claimed(row.toPersonDto())
+        // Checked and set in one statement, so that two accounts claiming at once can't both be told it worked.
+        val claimed = PeopleTable.update({
+            (PeopleTable.id eq row[PeopleTable.id]) and
+                (PeopleTable.managedByUserId.isNull() or (PeopleTable.managedByUserId eq userId))
+        }) { it[managedByUserId] = userId } > 0
+        if (claimed) PersonClaimResult.Claimed(row.toPersonDto()) else PersonClaimResult.AlreadyClaimed
     }
 
     override fun releaseAccount(userId: String): Unit = transaction(db) {
@@ -272,7 +274,11 @@ class PostgresRegistrationRepository(
         MergeResult.Merged(PersonWithParticipationsDto(survivor.toPersonDto(), participationsOf(keepId)))
     }
 
-    override fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto = transaction(db) {
+    override fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto? = transaction(db) {
+        // Held until the person is saved, so the account can't be deleted around them and leave them behind.
+        UsersTable.select(UsersTable.id)
+            .where { (UsersTable.id eq managedByUserId) and UsersTable.deletedAtEpochMs.isNull() }
+            .forUpdate().singleOrNull() ?: return@transaction null
         val personId = UUID.randomUUID().toString()
         PeopleTable.insert {
             it[id] = personId
@@ -283,6 +289,11 @@ class PostgresRegistrationRepository(
             it[PeopleTable.managedByUserId] = managedByUserId
         }
         PeopleTable.selectAll().where { PeopleTable.id eq personId }.single().toPersonDto()
+    }
+
+    override fun manages(userId: String, personId: String): Boolean = transaction(db) {
+        PeopleTable.select(PeopleTable.id)
+            .where { (PeopleTable.id eq personId) and (PeopleTable.managedByUserId eq userId) }.any()
     }
 
     override fun removePerson(personId: String): Boolean = transaction(db) {

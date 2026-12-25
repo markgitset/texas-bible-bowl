@@ -58,6 +58,7 @@ import net.markdrew.biblebowl.api.MyScoresResponse
 import net.markdrew.biblebowl.api.PeopleSearchResponse
 import net.markdrew.biblebowl.api.PersonRelation
 import net.markdrew.biblebowl.api.PersonWithParticipationsDto
+import net.markdrew.biblebowl.api.PRACTICE_DEVICE_PERSON
 import net.markdrew.biblebowl.api.PracticeAnswerRequest
 import net.markdrew.biblebowl.api.PracticeAnswerResponse
 import net.markdrew.biblebowl.api.PracticeDeviceResponse
@@ -1040,6 +1041,11 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
     suspend fun practiceDevice(personId: String): PracticeDeviceResponse =
         client.post("$baseUrl/practice/people/$personId/device") { authorize() }.bodyOrThrow()
 
+    /** Signs out every child's device this account has set up. */
+    suspend fun signOutPracticeDevices() {
+        client.delete("$baseUrl/practice/devices") { authorize() }.bodyOrThrow<Unit>()
+    }
+
     /** Erases everything [personId] has practiced, but keeps the person. */
     suspend fun erasePractice(personId: String) {
         client.delete("$baseUrl/practice/people/$personId/history") { authorize() }.bodyOrThrow<Unit>()
@@ -1063,40 +1069,44 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
 
     // --- Practice: one person -----------------------------------------------------------------------
 
+    /** A child's device is always "me", because their id can change when a registration is joined to them. */
+    private fun practiceUrl(personId: String): String =
+        "$baseUrl/practice/people/${if (practiceToken == null) personId else PRACTICE_DEVICE_PERSON}"
+
     suspend fun practiceHome(personId: String): PracticeHomeDto =
-        client.get("$baseUrl/practice/people/$personId") { authorizePractice() }.bodyOrThrow()
+        client.get("${practiceUrl(personId)}") { authorizePractice() }.bodyOrThrow()
 
     /** Sets the last chapter [personId] has studied. */
     suspend fun setStudiedThrough(personId: String, chapter: ChapterDto): PracticeHomeDto =
-        client.put("$baseUrl/practice/people/$personId/through") {
+        client.put("${practiceUrl(personId)}/through") {
             authorizePractice(); contentType(ContentType.Application.Json); setBody(chapter)
         }.bodyOrThrow()
 
     /** Today's review: a new one, or the one already started. */
     suspend fun startDaily(personId: String): PracticeSessionDto =
-        client.post("$baseUrl/practice/people/$personId/daily") { authorizePractice() }.bodyOrThrow()
+        client.post("${practiceUrl(personId)}/daily") { authorizePractice() }.bodyOrThrow()
 
     suspend fun startChapterPractice(personId: String, chapter: ChapterDto): PracticeSessionDto =
-        client.post("$baseUrl/practice/people/$personId/chapter") {
+        client.post("${practiceUrl(personId)}/chapter") {
             authorizePractice(); contentType(ContentType.Application.Json); setBody(chapter)
         }.bodyOrThrow()
 
     /** Safe to send again after a lost connection: the server counts each try once. */
     suspend fun sendPracticeAnswer(personId: String, sessionId: String, req: PracticeAnswerRequest): PracticeAnswerResponse =
-        client.post("$baseUrl/practice/people/$personId/sessions/$sessionId/answers") {
+        client.post("${practiceUrl(personId)}/sessions/$sessionId/answers") {
             authorizePractice(); contentType(ContentType.Application.Json); setBody(req)
         }.bodyOrThrow()
 
     suspend fun practiceProgress(personId: String): PracticeProgressDto =
-        client.get("$baseUrl/practice/people/$personId/progress") { authorizePractice() }.bodyOrThrow()
+        client.get("${practiceUrl(personId)}/progress") { authorizePractice() }.bodyOrThrow()
 
     /** Up to ten quotations to look up. */
     suspend fun findTheVerse(personId: String): List<FindVerseQuestionDto> =
-        client.post("$baseUrl/practice/people/$personId/find-the-verse") { authorizePractice() }.bodyOrThrow()
+        client.post("${practiceUrl(personId)}/find-the-verse") { authorizePractice() }.bodyOrThrow()
 
     /** Safe to send again: a run is saved once under its id. */
     suspend fun saveVerseRun(personId: String, req: FindVerseRunRequest): VerseRunDto =
-        client.post("$baseUrl/practice/people/$personId/find-the-verse/runs") {
+        client.post("${practiceUrl(personId)}/find-the-verse/runs") {
             authorizePractice(); contentType(ContentType.Application.Json); setBody(req)
         }.bodyOrThrow()
 

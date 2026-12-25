@@ -1,5 +1,7 @@
 package net.markdrew.biblebowl.server.data
 
+import java.util.UUID
+import org.jetbrains.exposed.v1.jdbc.insert
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.api.PracticeQuestionDto
@@ -271,8 +273,32 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
     private fun studySetsOf(person: String): List<String> = PracticeSettingsTable.select(PracticeSettingsTable.studySet)
         .where { PracticeSettingsTable.personId eq person }.map { it[PracticeSettingsTable.studySet] }
 
+    override fun addDevice(userId: String, personId: String): String = transaction(db) {
+        val deviceId = UUID.randomUUID().toString()
+        PracticeDevicesTable.insert {
+            it[id] = deviceId
+            it[PracticeDevicesTable.userId] = userId
+            it[PracticeDevicesTable.personId] = personId
+        }
+        deviceId
+    }
+
+    override fun device(id: String): PracticeDevice? = transaction(db) {
+        PracticeDevicesTable.selectAll().where { PracticeDevicesTable.id eq id }.singleOrNull()
+            ?.let { PracticeDevice(it[PracticeDevicesTable.userId], it[PracticeDevicesTable.personId]) }
+    }
+
+    override fun removeDevice(id: String): Unit = transaction(db) {
+        PracticeDevicesTable.deleteWhere { PracticeDevicesTable.id eq id }
+    }
+
+    override fun removeDevicesOf(userId: String): Unit = transaction(db) {
+        PracticeDevicesTable.deleteWhere { PracticeDevicesTable.userId eq userId }
+    }
+
     override fun merge(keepId: String, mergeId: String): Unit = transaction(db) {
         lockPeople(keepId, mergeId)
+        PracticeDevicesTable.update({ PracticeDevicesTable.personId eq mergeId }) { it[personId] = keepId }
         for (set in studySetsOf(mergeId)) {
             mergeSettings(keepId, mergeId, set)
             mergeMemory(keepId, mergeId, set)

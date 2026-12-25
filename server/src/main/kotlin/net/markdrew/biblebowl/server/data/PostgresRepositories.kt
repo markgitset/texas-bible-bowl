@@ -210,6 +210,7 @@ class PostgresUserRepository(private val db: Database) : UserRepository {
         if (scrubbed) {
             RoleGrantsTable.deleteWhere { RoleGrantsTable.userId eq userId }
             PasswordResetCodesTable.deleteWhere { PasswordResetCodesTable.userId eq userId }
+            PracticeDevicesTable.deleteWhere { PracticeDevicesTable.userId eq userId }
         }
         scrubbed
     }.also { cache.remove(userId) }

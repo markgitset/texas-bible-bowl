@@ -176,13 +176,26 @@ interface PeopleRepository {
     /**
      * Adds a person nobody has registered, managed by [managedByUserId]: a child their parent wants to practice.
      * [birthdate] is ISO-8601, or null for an adult. Registration may later produce the same person again; [mergePeople] joins them.
+     * Null, adding nobody, when that account has been deleted.
      */
-    fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto
+    fun addPerson(name: String, birthdate: String?, managedByUserId: String): PersonDto?
+    /** True when [personId] is one of [peopleManagedBy] this account. */
+    fun manages(userId: String, personId: String): Boolean
     /**
      * Deletes a person and their practice history. False, changing nothing, when there's no such person or they are
      * more than that: on any season's registration, or linked to an account of their own.
      */
     fun removePerson(personId: String): Boolean
+}
+
+/** Deletes the account [userId], its practice and its hold on anyone's person record. */
+fun UserRepository.closeAccount(userId: String, people: PeopleRepository?) {
+    // People first: if the second step failed, what's left is an intact account that can simply try again, never a
+    // deleted one still attached to person records.
+    people?.releaseAccount(userId)
+    deleteAccount(userId)
+    // Again, for anyone added or claimed in between. Nobody can be now that the account is gone.
+    people?.releaseAccount(userId)
 }
 
 private val spaces = Regex("\\s+")
@@ -1047,6 +1060,9 @@ class InMemoryRegistrationRepository(
         contestants[person.id] = person
         personDtoOf(person)
     }
+
+    override fun manages(userId: String, personId: String): Boolean =
+        synchronized(lock) { contestants[personId]?.ownerUserId == userId }
 
     override fun removePerson(personId: String): Boolean = synchronized(lock) {
         if (personId !in contestants || isRegistered(personId)) return false

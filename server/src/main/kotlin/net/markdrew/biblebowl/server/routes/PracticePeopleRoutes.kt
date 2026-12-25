@@ -71,17 +71,17 @@ fun Route.practicePeopleRoutes(
     /** The person [personId] with a token for a device that may practice only as them; null if not the account's. */
     fun deviceFor(user: UserRecord, personId: String): PracticeDeviceResponse? {
         val person = roster.of(user).find { it.person.id == personId } ?: return null
-        return PracticeDeviceResponse(jwt.issuePractice(user.id, personId), person.toPracticePerson(seasons.current()))
+        return PracticeDeviceResponse(jwt.issuePractice(practice.addDevice(user.id, personId)), person.toPracticePerson(seasons.current()))
     }
 
     authenticate {
         get("/practice/people") {
-            val user = practiceCaller(users, seasons, people)?.user ?: return@get
+            val user = practiceCaller(users, seasons, people, practice)?.user ?: return@get
             call.respond(response(user))
         }
 
         post("/practice/people") {
-            val user = practiceCaller(users, seasons, people)?.user ?: return@post
+            val user = practiceCaller(users, seasons, people, practice)?.user ?: return@post
             if (!user.adult) {
                 return@post call.respond(
                     HttpStatusCode.Forbidden,
@@ -107,7 +107,7 @@ fun Route.practicePeopleRoutes(
         }
 
         post("/practice/people/{id}/device") {
-            val caller = practiceCaller(users, seasons, people) ?: return@post
+            val caller = practiceCaller(users, seasons, people, practice) ?: return@post
             val person = practicePerson(caller, people)?.person ?: return@post
             if (!pins.hasPin(caller.user.id)) {
                 return@post call.respond(
@@ -119,15 +119,22 @@ fun Route.practicePeopleRoutes(
                 ?: call.respond(HttpStatusCode.NotFound, personNotFound())
         }
 
+        /** Signs out every child's device, for when one is lost or given away. */
+        delete("/practice/devices") {
+            val user = practiceCaller(users, seasons, people, practice)?.user ?: return@delete
+            practice.removeDevicesOf(user.id)
+            call.respond(HttpStatusCode.NoContent)
+        }
+
         delete("/practice/people/{id}/history") {
-            val caller = practiceCaller(users, seasons, people) ?: return@delete
+            val caller = practiceCaller(users, seasons, people, practice) ?: return@delete
             val person = practicePerson(caller, people)?.person ?: return@delete
             practice.erase(person.id)
             call.respond(HttpStatusCode.NoContent)
         }
 
         delete("/practice/people/{id}") {
-            val caller = practiceCaller(users, seasons, people) ?: return@delete
+            val caller = practiceCaller(users, seasons, people, practice) ?: return@delete
             val person = practicePerson(caller, people)?.person ?: return@delete
             if (person.id == caller.user.personId || !people.removePerson(person.id)) {
                 return@delete call.respond(
@@ -139,7 +146,7 @@ fun Route.practicePeopleRoutes(
         }
 
         put("/practice/pin") {
-            val user = practiceCaller(users, seasons, people)?.user ?: return@put
+            val user = practiceCaller(users, seasons, people, practice)?.user ?: return@put
             val pin = call.receive<SetPinRequest>().pin
             if (!PIN_FORMAT.matches(pin)) return@put call.respond(HttpStatusCode.BadRequest, invalidPin())
             pins.set(user.id, Passwords.hash(pin))
@@ -151,19 +158,22 @@ fun Route.practicePeopleRoutes(
         authenticate(PRACTICE_AUTH) {
             /** Who the device could change to, once an adult has proved who they are. */
             post("/practice/switch/people") {
-                val user = practiceCaller(users, seasons, people)?.user ?: return@post
+                val user = practiceCaller(users, seasons, people, practice)?.user ?: return@post
                 if (!provedBy(call.receive(), user, pins)) return@post
                 call.respond(response(user))
             }
 
             post("/practice/switch") {
-                val user = practiceCaller(users, seasons, people)?.user ?: return@post
+                val caller = practiceCaller(users, seasons, people, practice) ?: return@post
+                val user = caller.user
                 val req = call.receive<SwitchRequest>()
                 val personId = req.personId
                     ?: return@post call.respond(HttpStatusCode.BadRequest, invalidSwitch("Choose who is practicing"))
                 if (!provedBy(req, user, pins)) return@post
-                deviceFor(user, personId)?.let { call.respond(it) }
-                    ?: call.respond(HttpStatusCode.NotFound, personNotFound())
+                val switched = deviceFor(user, personId)
+                    ?: return@post call.respond(HttpStatusCode.NotFound, personNotFound())
+                caller.deviceId?.let(practice::removeDevice) // the token it had is finished with
+                call.respond(switched)
             }
         }
     }
@@ -232,7 +242,7 @@ private class PracticeRoster(private val users: UserRepository, private val peop
         find(user.personId)?.let { return it }
         return synchronized(adding) {
             find(users.findById(user.id)?.personId) ?: run {
-                val id = people.addPerson(user.displayName, user.birthdate.takeUnless { user.adult }, user.id).id
+                val id = checkNotNull(people.addPerson(user.displayName, user.birthdate.takeUnless { user.adult }, user.id)).id
                 users.linkPerson(user.id, id)
                 checkNotNull(find(id))
             }
@@ -244,7 +254,7 @@ private class PracticeRoster(private val users: UserRepository, private val peop
     /** Adds a child, or returns the one [user] already has with that name and birthday. */
     fun add(user: UserRecord, name: String, birthdate: String): PersonWithParticipationsDto = synchronized(adding) {
         people.peopleManagedBy(user.id).find { it.person.isNamed(name, birthdate) }
-            ?: PersonWithParticipationsDto(people.addPerson(name, birthdate, user.id), emptyList())
+            ?: PersonWithParticipationsDto(checkNotNull(people.addPerson(name, birthdate, user.id)), emptyList())
     }
 }
 

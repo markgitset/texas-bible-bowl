@@ -8,9 +8,6 @@ import java.util.Date
 /** The auth provider that takes a practice token (see [JwtService.issuePractice]). */
 const val PRACTICE_AUTH = "practice"
 
-/** In a practice token, the id of the account the person belongs to. */
-const val PRACTICE_ACCOUNT_CLAIM = "uid"
-
 private const val PRACTICE_AUDIENCE = "tbb-practice"
 private const val PRACTICE_TTL_MS = 365L * 24 * 60 * 60 * 1000
 
@@ -49,15 +46,14 @@ class JwtService(
         .build()
 
     /**
-     * A token for a child's device. It opens [personId]'s practice and nothing else, for as long as that person
-     * belongs to the account [userId].
+     * The token kept on a child's device, naming its [net.markdrew.biblebowl.server.data.PracticeDevice]. It opens that
+     * person's practice and nothing else, until the device is signed out or the person leaves the account.
      */
-    fun issuePractice(userId: String, personId: String): String =
+    fun issuePractice(deviceId: String): String =
         JWT.create()
             .withIssuer(issuer)
             .withAudience(PRACTICE_AUDIENCE)
-            .withSubject(personId)
-            .withClaim(PRACTICE_ACCOUNT_CLAIM, userId)
+            .withSubject(deviceId)
             .withExpiresAt(Date(System.currentTimeMillis() + PRACTICE_TTL_MS))
             .sign(algorithm)
 }

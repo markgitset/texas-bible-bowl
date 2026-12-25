@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.server
 
+import net.markdrew.biblebowl.server.data.PracticeDevice
 import net.markdrew.biblebowl.api.CreateCongregationRequest
 import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.api.Gender
@@ -67,7 +68,7 @@ abstract class PracticeRepositoryChecks {
         users.create(email, "Parent", null, adult = true, passwordHash = "x", roles = emptyList()).id
 
     private fun Stores.child(name: String = "Sam", parentId: String = parent()): String =
-        people.addPerson(name, "2015-05-01", parentId).id
+        assertNotNull(people.addPerson(name, "2015-05-01", parentId)).id
 
     /** Everyone the parent manages besides themselves (Postgres gives each account a person of its own). */
     private fun Stores.childrenOf(parentId: String): List<String> =
@@ -354,7 +355,7 @@ abstract class PracticeRepositoryChecks {
     @Test
     fun anAddedChildBelongsToTheirParent() = check {
         val parentId = parent()
-        val sam = people.addPerson("  Sam  ", "2015-05-01", parentId)
+        val sam = assertNotNull(people.addPerson("  Sam  ", "2015-05-01", parentId))
         assertEquals("Sam", sam.name)
         assertEquals("2015-05-01", sam.birthdate)
         assertFalse(sam.isAdult)
@@ -435,6 +436,36 @@ abstract class PracticeRepositoryChecks {
         assertIs<MergeResult.SeasonConflict>(people.mergePeople(rosteredId, otherId))
         assertEquals(setOf(today), practice.completedDays(rosteredId, acts))
         assertEquals(setOf(today + 1), practice.completedDays(otherId, acts))
+    }
+
+    @Test
+    fun aDeviceFollowsItsPersonAndIsSignedOutWithTheAccount() = check {
+        val parentId = parent()
+        val otherId = parent("other@tbb.org")
+        val (sam, samuel) = child("Sam", parentId) to child("Samuel", parentId)
+        val device = practice.addDevice(parentId, samuel)
+        val others = practice.addDevice(otherId, child("Ann", otherId))
+        assertEquals(PracticeDevice(parentId, samuel), practice.device(device))
+        people.mergePeople(sam, samuel)
+        assertEquals(PracticeDevice(parentId, sam), practice.device(device))
+        practice.erase(sam)
+        assertEquals(PracticeDevice(parentId, sam), practice.device(device), "erasing practice signs nobody out")
+
+        val second = practice.addDevice(parentId, sam)
+        practice.removeDevice(device)
+        assertEquals(null to PracticeDevice(parentId, sam), practice.device(device) to practice.device(second))
+        practice.removeDevicesOf(parentId)
+        assertNull(practice.device(second))
+        assertNotNull(practice.device(others))
+    }
+
+    @Test
+    fun anAccountManagesOnlyItsOwnPeople() = check {
+        val parentId = parent()
+        val sam = child("Sam", parentId)
+        assertTrue(people.manages(parentId, sam))
+        assertFalse(people.manages(parent("other@tbb.org"), sam))
+        assertFalse(people.manages(parentId, "nobody"))
     }
 
     @Test

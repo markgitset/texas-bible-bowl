@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.server.data
 
+import java.util.UUID
 import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.api.PracticeQuestionDto
 import net.markdrew.biblebowl.api.VerseAnswerDto
@@ -26,6 +27,9 @@ interface PersonHistory {
         override fun erase(personId: String) {}
     }
 }
+
+/** A child's own device: it practices as [personId], for as long as they belong to the account [userId]. */
+data class PracticeDevice(val userId: String, val personId: String)
 
 /**
  * A set of questions one person was given on [day]. A null [chapter] is the daily review; otherwise it's extra
@@ -67,6 +71,13 @@ enum class AnswerOutcome {
 
 /** What each person has practiced, by study set. Days are epoch days, always passed in. */
 interface PracticeRepository : PersonHistory {
+    /** Signs a new device in as [personId], for the account [userId], and returns the device's id. */
+    fun addDevice(userId: String, personId: String): String
+    /** Null when there's no such device, or it has been signed out. After a merge it names the person who was kept. */
+    fun device(id: String): PracticeDevice?
+    fun removeDevice(id: String)
+    fun removeDevicesOf(userId: String)
+
     fun studiedThrough(personId: String, studySet: String): ChapterRef?
     fun setStudiedThrough(personId: String, studySet: String, through: ChapterRef)
 
@@ -136,6 +147,18 @@ class InMemoryPracticeRepository : PracticeRepository {
     private val sessions = linkedMapOf<String, PracticeSession>()
     private val runs = linkedMapOf<String, Pair<Owner, VerseRun>>()
     private val stats = mutableMapOf<StatsKey, QuestionTotals>()
+    private val devices = mutableMapOf<String, PracticeDevice>()
+
+    override fun addDevice(userId: String, personId: String): String = synchronized(lock) {
+        UUID.randomUUID().toString().also { devices[it] = PracticeDevice(userId, personId) }
+    }
+
+    override fun device(id: String): PracticeDevice? = synchronized(lock) { devices[id] }
+
+    override fun removeDevice(id: String): Unit = synchronized(lock) { devices.remove(id) }
+
+    override fun removeDevicesOf(userId: String): Unit =
+        synchronized(lock) { devices.values.removeIf { it.userId == userId } }
 
     private val PracticeSession.owner get() = Owner(personId, studySet)
 
@@ -269,6 +292,7 @@ class InMemoryPracticeRepository : PracticeRepository {
             }
         }
         runs.replaceAll { _, (owner, run) -> (if (owner.personId == mergeId) owner.kept() else owner) to run }
+        devices.replaceAll { _, device -> if (device.personId == mergeId) device.copy(personId = keepId) else device }
         eraseWhere { it.personId == mergeId }
     }
 }
