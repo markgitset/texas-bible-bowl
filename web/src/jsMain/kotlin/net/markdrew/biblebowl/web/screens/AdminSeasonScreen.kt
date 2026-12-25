@@ -2,6 +2,7 @@ package net.markdrew.biblebowl.web.screens
 
 import kotlinx.coroutines.launch
 import net.markdrew.biblebowl.api.EventSiteDto
+import net.markdrew.biblebowl.api.PracticeAccess
 import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.model.StandardStudySet
 import net.markdrew.biblebowl.web.Session
@@ -9,6 +10,7 @@ import net.markdrew.biblebowl.web.Shell
 import net.markdrew.biblebowl.web.child
 import net.markdrew.biblebowl.web.clear
 import net.markdrew.biblebowl.web.onClick
+import net.markdrew.biblebowl.web.ui.chipRow
 import net.markdrew.biblebowl.web.ui.optionSwitch
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLButtonElement
@@ -104,6 +106,7 @@ object AdminSeasonScreen {
         form.optionSwitch("Scoring is live (grading desk, standings, My Scores)", draft.gradingEnabled) {
             draft = draft.copy(gradingEnabled = it)
         }
+        form.practiceAccessChips()
 
         form.field("Prior-year scholarship total", draft.scholarshipAmount) { draft = draft.copy(scholarshipAmount = it) }
         form.field("TBB scholarship", draft.tbbScholarshipAmount) { draft = draft.copy(tbbScholarshipAmount = it) }
@@ -340,6 +343,29 @@ object AdminSeasonScreen {
                 }
             }
             renderSites()
+        }
+    }
+
+    /** Practice launches in three steps rather than two, so families can try it before it's in the menus. */
+    private fun Element.practiceAccessChips() {
+        child("div", "mt-2 mb-3") {
+            child("label", "form-label mb-1", "Practice")
+            val chips = child("div")
+            fun renderChips() {
+                chips.clear()
+                val options = listOf("Off" to PracticeAccess.OFF, "By link" to PracticeAccess.BY_LINK, "On" to PracticeAccess.ON)
+                chips.chipRow(options, draft.practiceAccess) {
+                    draft = draft.copy(practiceAccess = it)
+                    renderChips()
+                    refreshDirty()
+                }
+            }
+            renderChips()
+            child(
+                "div", "form-text",
+                "Not ready yet: leave this Off. Off: only administrators can open it. By link: anyone with an account " +
+                    "who has the link can open it, but it isn't in any menu. On: it's in the menus too.",
+            )
         }
     }
 

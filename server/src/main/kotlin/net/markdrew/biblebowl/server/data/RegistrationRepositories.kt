@@ -169,9 +169,20 @@ interface PeopleRepository {
      * [UserRepository.deleteAccount]): it stops being anyone's manager and stops being linked as
      * its own person. A person left with no event participation is deleted outright. One who is on
      * a registration stays as that event's record — but the account's own person loses the contact
-     * details (email, address, phone) the account supplied. Idempotent.
+     * details (email, address, phone) the account supplied. Practice history is erased for all of
+     * them, except someone who still has a live account of their own. Idempotent.
      */
     fun releaseAccount(userId: String)
+    /**
+     * Adds a person nobody has registered, managed by [managedByUserId]: a child their parent wants to practice.
+     * [birthdate] is ISO-8601. Registration may later produce the same person again; [mergePeople] joins them.
+     */
+    fun addPerson(name: String, birthdate: String, managedByUserId: String): PersonDto
+    /**
+     * Deletes a person and their practice history. False, changing nothing, when there's no such person or they are
+     * more than that: on any season's registration, or linked to an account of their own.
+     */
+    fun removePerson(personId: String): Boolean
 }
 
 /**
@@ -366,6 +377,7 @@ class InMemoryCongregationRepository : CongregationRepository {
  */
 class InMemoryRegistrationRepository(
     private val congregations: CongregationRepository,
+    private val history: PersonHistory = PersonHistory.None,
 ) : RegistrationRepository, PeopleRepository {
 
     private data class Reg(
@@ -607,12 +619,14 @@ class InMemoryRegistrationRepository(
         memberDto(memberId)
     }
 
-    /** Drops a durable person once no entry (team or individual, any season) references it. */
+    /** Drops a durable person once no entry (team or individual, any season), manager or practice references it. */
     private fun pruneContestantIfOrphaned(contestantId: String) {
-        val used = memberContestant.values.any { it == contestantId } ||
-            individualContestant.values.any { it == contestantId }
+        val used = isRegistered(contestantId) || contestants[contestantId]?.ownerUserId != null || history.hasHistory(contestantId)
         if (!used) contestants.remove(contestantId)
     }
+
+    private fun isRegistered(contestantId: String): Boolean =
+        memberContestant.values.any { it == contestantId } || individualContestant.values.any { it == contestantId }
 
     override fun deleteMember(memberId: String): Boolean = synchronized(lock) {
         members.remove(memberId) ?: return false
@@ -1000,6 +1014,7 @@ class InMemoryRegistrationRepository(
         if (keep.graduationYear == null) keep.graduationYear = merge.graduationYear
         if (keep.ownerUserId == null) keep.ownerUserId = merge.ownerUserId
         keep.firstSeasonYear = listOfNotNull(keep.firstSeasonYear, merge.firstSeasonYear).minOrNull()
+        history.merge(keepId, mergeId)
         contestants.remove(mergeId)
         MergeResult.Merged(PersonWithParticipationsDto(personDtoOf(keep), participationsOf(keepId)))
     }
@@ -1008,9 +1023,27 @@ class InMemoryRegistrationRepository(
         // This double keeps no contact details and no self-link on a person, so releasing is just
         // un-managing, plus dropping the people nothing else references.
         val managed = contestants.values.filter { it.ownerUserId == userId }
-        managed.forEach { it.ownerUserId = null }
-        val enrolled = memberContestant.values.toSet() + individualContestant.values
-        managed.filter { it.id !in enrolled }.forEach { contestants.remove(it.id) }
+        managed.forEach {
+            it.ownerUserId = null
+            history.erase(it.id)
+            pruneContestantIfOrphaned(it.id)
+        }
+    }
+
+    override fun addPerson(name: String, birthdate: String, managedByUserId: String): PersonDto = synchronized(lock) {
+        val person = Contestant(
+            UUID.randomUUID().toString(), congregationId = "", name.trim(), birthdate,
+            gender = null, firstSeasonYear = null, ownerUserId = managedByUserId,
+        )
+        contestants[person.id] = person
+        personDtoOf(person)
+    }
+
+    override fun removePerson(personId: String): Boolean = synchronized(lock) {
+        if (personId !in contestants || isRegistered(personId)) return false
+        history.erase(personId)
+        contestants.remove(personId)
+        true
     }
 
     private fun personDtoOf(c: Contestant) = PersonDto(
