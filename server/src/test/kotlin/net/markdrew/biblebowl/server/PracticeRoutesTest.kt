@@ -4,6 +4,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import net.markdrew.biblebowl.api.ChapterDto
 import net.markdrew.biblebowl.api.DailyState
+import net.markdrew.biblebowl.api.FindVerseQuestionDto
+import net.markdrew.biblebowl.api.FindVerseRunRequest
 import net.markdrew.biblebowl.api.PracticeAnswerRequest
 import net.markdrew.biblebowl.api.PracticeAnswerResponse
 import net.markdrew.biblebowl.api.PracticeHomeDto
@@ -12,6 +14,8 @@ import net.markdrew.biblebowl.api.PracticeProgressDto
 import net.markdrew.biblebowl.api.PracticeSessionDto
 import net.markdrew.biblebowl.api.QuestionStatus
 import net.markdrew.biblebowl.api.SubmitQuestionRequest
+import net.markdrew.biblebowl.api.VerseAnswerDto
+import net.markdrew.biblebowl.api.VerseRunDto
 import net.markdrew.biblebowl.generation.review.MemoryState
 import net.markdrew.biblebowl.model.Book
 import net.markdrew.biblebowl.model.Round
@@ -22,6 +26,7 @@ import net.markdrew.biblebowl.server.study.StudyDataService
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -180,6 +185,21 @@ class PracticeRoutesTest {
     }
 
     @Test
+    fun aHeadingIsTypedAfterTwoRight() = practicing {
+        fun PracticeSessionDto.heading() = questions.single { it.kind == PracticeKind.HEADING }
+        through(1)
+        for (wait in listOf(0L, 1L)) {
+            world.clock.now += Duration.ofDays(wait)
+            val review = daily()
+            assertTrue(review.heading().choices.isNotEmpty())
+            finish(review)
+        }
+        world.clock.now += Duration.ofDays(2)
+        val typed = daily().heading()
+        assertEquals(emptyList<String>() to listOf(ChapterDto("ACT", 1)), typed.choices to typed.acceptedChapters)
+    }
+
+    @Test
     fun aReviewStartedBeforeMidnightCanBeFinishedAfter() = practicing {
         through(3)
         world.clock.now = at(monday, 23, 50)
@@ -274,6 +294,69 @@ class PracticeRoutesTest {
         assertTrue(chapter(1).questions.none { it.itemKey == "D:$detail" })
     }
 
+    // --- Find the Verse ----------------------------------------------------------------------------
+
+    /** Twelve verses in chapter 1 and one in chapter 2, all worded differently. */
+    private val manyVerses = inventedStudyService(
+        "acts",
+        InventedChapter("The Long Road" to (1..12).map { "Baker number $it walked from Joppa carrying $it loaves of fresh bread." }),
+        InventedChapter("The Storm" to listOf("The wind reached Antioch and shattered all of the windows.")),
+    )
+
+    private suspend fun Practicing.findTheVerse(): List<FindVerseQuestionDto> = with(world) { post("/find-the-verse").ok() }
+
+    private suspend fun Practicing.saveRun(answers: List<VerseAnswerDto>, runId: String = UUID.randomUUID().toString()) =
+        post("/find-the-verse/runs", FindVerseRunRequest(runId, answers))
+
+    @Test
+    fun findTheVerseAsksTenQuotationsFromStudiedChapters() = practicing(service = manyVerses) {
+        assertEquals(HttpStatusCode.Conflict to "through_needed", refused(post("/find-the-verse")))
+        through(1)
+        val quotations = findTheVerse()
+        assertEquals(10, quotations.map { it.verse }.toSet().size)
+        assertEquals(setOf("ACT" to 1), quotations.map { it.bookCode to it.chapter }.toSet())
+    }
+
+    @Test
+    fun aRunIsTotaledSavedOnceAndKeptApartFromTheReview() = practicing(service = manyVerses) {
+        through(1)
+        val answers = findTheVerse().mapIndexed { i, it -> VerseAnswerDto(it.questionKey, correct = i < 7, elapsedMs = 30_000) }
+        val runId = UUID.randomUUID().toString()
+        val replies = List(2) { with(world) { saveRun(answers, runId).ok<VerseRunDto>() } }
+        assertEquals(List(2) { VerseRunDto("2027-01-04", total = 10, right = 7, elapsedMs = 300_000) }, replies)
+        assertEquals(replies.take(1), progress().verseRuns)
+
+        val totals = world.practice.questionTotals("acts")
+        assertEquals(10, totals.size)
+        assertEquals(setOf(1 to 0), totals.map { it.asked to it.firstAsked }.toSet(), "counted once, and never as a first try")
+        assertTrue(world.practice.memory(id, "acts").isEmpty())
+        assertEquals(DailyState.NOT_STARTED to 0, home().let { it.daily to it.streak })
+    }
+
+    @Test
+    fun aRunHoldsOneToTenRealQuotations() = practicing(service = manyVerses) {
+        through(1)
+        val answers = findTheVerse().map { VerseAnswerDto(it.questionKey, true, 1000) }
+        val bad = listOf(
+            emptyList(),
+            answers + VerseAnswerDto("V:44002001:0", true, 1000),
+            listOf(answers[0], answers[0]),
+            listOf(VerseAnswerDto("made up", true, 1000)),
+        )
+        for (run in bad) assertEquals(HttpStatusCode.BadRequest to "invalid_run", refused(saveRun(run)), "$run")
+        assertEquals(HttpStatusCode.BadRequest to "invalid_run", refused(saveRun(answers, runId = "not-a-uuid")))
+        assertEquals(emptyList(), progress().verseRuns)
+        assertEquals(HttpStatusCode.OK, saveRun(answers.take(1)).status, "a study set may have fewer than ten")
+    }
+
+    @Test
+    fun aRunsTimesAreKeptWithinReason() = practicing(service = manyVerses) {
+        through(1)
+        val (first, second) = findTheVerse()
+        saveRun(listOf(VerseAnswerDto(first.questionKey, true, -9), VerseAnswerDto(second.questionKey, true, Long.MAX_VALUE)))
+        assertEquals(600_000, progress().verseRuns.single().elapsedMs)
+    }
+
     // --- who may see what ----------------------------------------------------------------------------
 
     @Test
@@ -294,6 +377,8 @@ class PracticeRoutesTest {
         assertEquals(notHers, ann.post("/daily").refused())
         assertEquals(notHers, ann.post("/chapter", ChapterDto("ACT", 1)).refused())
         assertEquals(notHers, ann.answer(review, 0).refused())
+        assertEquals(notHers, ann.post("/find-the-verse").refused())
+        assertEquals(notHers, ann.post("/find-the-verse/runs", FindVerseRunRequest("x", emptyList())).refused())
         val parentAsAnn = Practicing(this, family.parentToken, sister.id)
         assertEquals(HttpStatusCode.NotFound to "session_not_found", parentAsAnn.answer(review, 0).refused(), "Sam's review isn't Ann's")
     }
@@ -303,7 +388,7 @@ class PracticeRoutesTest {
         val service = StudyDataService(EsvPassageService(io.ktor.client.HttpClient(), InMemoryEsvCache(), token = null))
         practicing(service = service) {
             through(1)
-            for (response in listOf(post("/daily"), post("/chapter", ChapterDto("ACT", 1)), get("/progress"))) {
+            for (response in listOf(post("/daily"), post("/chapter", ChapterDto("ACT", 1)), get("/progress"), post("/find-the-verse"))) {
                 assertEquals(HttpStatusCode.ServiceUnavailable to "esv_unconfigured", refused(response))
             }
             assertEquals(HttpStatusCode.OK, get().status, "the home page needs no text")

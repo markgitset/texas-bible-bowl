@@ -7,6 +7,7 @@ import net.markdrew.biblebowl.api.PracticeKind
 import net.markdrew.biblebowl.api.PracticeQuestionDto
 import net.markdrew.biblebowl.api.QuestionDto
 import net.markdrew.biblebowl.api.QuestionStatus
+import net.markdrew.biblebowl.generate.practice.Quotation
 import net.markdrew.biblebowl.generate.practice.uniqueQuotations
 import net.markdrew.biblebowl.generation.review.ReviewItem
 import net.markdrew.biblebowl.model.ChapterRef
@@ -61,7 +62,11 @@ class PracticeCatalogs(
 
 /** The questions that come from the study text, which never change while the server runs. */
 internal class TextQuestions(studyData: StudyData, val sources: List<QuestionSource>) {
-    val quotations by lazy { uniqueQuotations(studyData) }
+    /** Every quotation Find the Verse may ask about, by its question key. */
+    val quotations: Map<String, Quotation> by lazy {
+        // A hash of the words, so that if the text of a verse is ever revised its totals start over.
+        uniqueQuotations(studyData).associateBy { "V:${it.verse.absoluteVerse}:${wordingKey(it.text).hashCode().toUInt().toString(16)}" }
+    }
 }
 
 /** Everything practice can ask about in one study set. */
@@ -77,16 +82,15 @@ class PracticeCatalog internal constructor(private val text: TextQuestions, deta
 
     /** Up to [count] quotations, each from a different verse of the chapters up to [through]. */
     fun findTheVerse(through: ChapterRef, random: Random, count: Int = 10): List<FindVerseQuestionDto> =
-        text.quotations.filter { it.verse.chapterRef <= through }.shuffled(random).distinctBy { it.verse }.take(count).map {
-            FindVerseQuestionDto(
-                // A hash of the words, so that if the text of a verse is ever revised its totals start over.
-                questionKey = "V:${it.verse.absoluteVerse}:${wordingKey(it.text).hashCode().toUInt().toString(16)}",
-                quotation = it.text,
-                bookCode = it.verse.book.name,
-                chapter = it.verse.chapter,
-                verse = it.verse.verse,
-            )
-        }
+        text.quotations.entries.filter { it.value.verse.chapterRef <= through }.shuffled(random)
+            .distinctBy { it.value.verse }.take(count)
+            .map { (key, quotation) ->
+                val verse = quotation.verse
+                FindVerseQuestionDto(key, quotation.text, verse.book.name, verse.chapter, verse.verse)
+            }
+
+    /** True when [questionKey] is one [findTheVerse] could have asked. */
+    fun hasQuotation(questionKey: String): Boolean = questionKey in text.quotations
 }
 
 /** The bank's multiple-choice questions, asked as written. */

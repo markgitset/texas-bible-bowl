@@ -134,3 +134,7 @@ data class VerseRunDto(val date: String, val total: Int, val right: Int, val ela
 /** Every chapter of the season in order, and Find the Verse runs newest first. */
 @Serializable
 data class PracticeProgressDto(val chapters: List<ChapterProgressDto>, val verseRuns: List<VerseRunDto>)
+
+/** A finished Find the Verse run. [runId] is a UUID the browser makes up, so that sending it twice saves it once. */
+@Serializable
+data class FindVerseRunRequest(val runId: String, val answers: List<VerseAnswerDto>)

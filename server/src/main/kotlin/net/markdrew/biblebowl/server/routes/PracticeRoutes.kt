@@ -14,6 +14,7 @@ import net.markdrew.biblebowl.api.ApiError
 import net.markdrew.biblebowl.api.ChapterDto
 import net.markdrew.biblebowl.api.ChapterProgressDto
 import net.markdrew.biblebowl.api.DailyState
+import net.markdrew.biblebowl.api.FindVerseRunRequest
 import net.markdrew.biblebowl.api.KindProgressDto
 import net.markdrew.biblebowl.api.MAX_PRACTICE_ATTEMPTS
 import net.markdrew.biblebowl.api.PersonWithParticipationsDto
@@ -58,8 +59,13 @@ import kotlin.random.Random
 /** Longer than this on one question means they walked away, so it isn't counted as thinking time. */
 private const val MAX_ELAPSED_MS = 120_000L
 
+/** The same for a quotation, which has to be found in a paper Bible. */
+private const val MAX_FINDING_MS = 600_000L
+
+private const val QUOTATIONS_PER_RUN = 10
+
 /**
- * One person's practice: the daily review, extra practice on a chapter, and Progress. Each takes the account's token
+ * One person's practice: the daily review, extra practice on a chapter, Find the Verse, and Progress. Each takes the account's token
  * or that person's own device token. Days run on Texas time, by [clock].
  */
 fun Route.practiceRoutes(
@@ -100,6 +106,18 @@ fun Route.practiceRoutes(
         val caller = practiceCaller(users, seasons, people) ?: return null
         onRequest(today())
         return practicePerson(caller, people)
+    }
+
+    /** How far they have studied; responds 409 and returns null when nobody has said. */
+    suspend fun RoutingContext.studiedThrough(personId: String, set: StudySet): ChapterRef? {
+        val through = practice.studiedThrough(personId, set.simpleName)
+        if (through == null) {
+            call.respond(
+                HttpStatusCode.Conflict,
+                ApiError("through_needed", "Choose the last chapter studied first"),
+            )
+        }
+        return through
     }
 
     /** Chooses questions with [choose], and saves them as a new session. */
@@ -147,10 +165,7 @@ fun Route.practiceRoutes(
                 val id = person()?.person?.id ?: return@post
                 val set = seasons.currentStudySet()
                 practice.dailySession(id, set.simpleName, today())?.let { return@post call.respond(it.toDto()) }
-                val through = practice.studiedThrough(id, set.simpleName) ?: return@post call.respond(
-                    HttpStatusCode.Conflict,
-                    ApiError("through_needed", "Choose the last chapter studied first"),
-                )
+                val through = studiedThrough(id, set) ?: return@post
                 val catalog = practiceCatalog(study, catalogs, set) ?: return@post
                 val review = start(id, set, catalog, chapter = null) { items, memory, today, random ->
                     chooseReview(items, memory, through, today, random)
@@ -205,6 +220,41 @@ fun Route.practiceRoutes(
                 call.respond(PracticeAnswerResponse(completed, streak(person.id, seasons.currentStudySet())))
             }
 
+            post("/find-the-verse") {
+                val id = person()?.person?.id ?: return@post
+                val set = seasons.currentStudySet()
+                val through = studiedThrough(id, set) ?: return@post
+                val catalog = practiceCatalog(study, catalogs, set) ?: return@post
+                call.respond(catalog.findTheVerse(through, Random, QUOTATIONS_PER_RUN))
+            }
+
+            /** Saves a finished run. It touches neither what they remember nor the streak. */
+            post("/find-the-verse/runs") {
+                val person = person()?.person ?: return@post
+                val req = call.receive<FindVerseRunRequest>()
+                val set = seasons.currentStudySet()
+                val catalog = practiceCatalog(study, catalogs, set) ?: return@post
+                val keys = req.answers.map { it.questionKey }
+                val valid = isUuid(req.runId) && keys.size in 1..QUOTATIONS_PER_RUN &&
+                    keys.distinct().size == keys.size && keys.all(catalog::hasQuotation)
+                if (!valid) {
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        ApiError("invalid_run", "A run holds 1 to $QUOTATIONS_PER_RUN different quotations"),
+                    )
+                }
+                val answers = req.answers.map { it.copy(elapsedMs = it.elapsedMs.coerceIn(0, MAX_FINDING_MS)) }
+                val run = VerseRun(
+                    id = req.runId,
+                    day = today(),
+                    total = answers.size,
+                    right = answers.count { it.correct },
+                    elapsedMs = answers.sumOf { it.elapsedMs },
+                )
+                practice.addVerseRun(person.id, set.simpleName, run, person.division(seasons.current()), answers)
+                call.respond(run.toDto())
+            }
+
             get("/progress") {
                 val id = person()?.person?.id ?: return@get
                 val set = seasons.currentStudySet()
@@ -252,6 +302,8 @@ private suspend fun RoutingContext.practiceCatalog(
         null
     }
 }
+
+private fun isUuid(text: String): Boolean = runCatching { UUID.fromString(text).toString() == text }.getOrDefault(false)
 
 private fun ChapterRef.toDto() = ChapterDto(book.name, chapter)
 
