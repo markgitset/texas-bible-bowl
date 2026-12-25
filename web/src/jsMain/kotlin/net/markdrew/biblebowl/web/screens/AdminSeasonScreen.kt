@@ -361,7 +361,11 @@ object AdminSeasonScreen {
                 }
             }
             renderChips()
-            child("div", "form-text", "By link: any signed-in account can open it at #practice, but no menu shows it.")
+            child(
+                "div", "form-text",
+                "Not ready yet: leave this Off. Off: only administrators can open it. By link: anyone with an account " +
+                    "who has the link can open it, but it isn't in any menu. On: it's in the menus too.",
+            )
         }
     }
 

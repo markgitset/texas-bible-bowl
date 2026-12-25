@@ -25,10 +25,44 @@ class ChooseReviewTest {
 
     @Test
     fun takesFifteenDueAndFiveNew() {
-        val memory = remember(items(DETAIL, 1, 30), due)
-        val chosen = review(items(DETAIL, 1, 30) + items(HEADING, 2, 30), memory)
+        val memory = remember(items(DETAIL, 1, 15), due) + remember(items(FILL_BLANK, 1, 15), MemoryState(4, 90))
+        val chosen = review(items(DETAIL, 1, 15) + items(FILL_BLANK, 1, 15) + items(HEADING, 2, 30), memory)
         assertEquals(15 to 5, counts(chosen, memory))
         assertEquals(20, chosen.distinct().size, "nothing is asked twice")
+    }
+
+    @Test
+    fun someoneFallingBehindGetsFewerNew() {
+        // More than 15 due that aren't strong yet: new ones would only bury them, and nothing would ever get strong.
+        val memory = remember(items(DETAIL, 1, 30), due)
+        assertEquals(18 to 2, counts(review(items(DETAIL, 1, 30) + items(HEADING, 2, 30), memory), memory))
+        val justOver = remember(items(DETAIL, 1, 16), due)
+        assertEquals(16 to 4, counts(review(items(DETAIL, 1, 16) + items(HEADING, 2, 30), justOver), justOver))
+    }
+
+    @Test
+    fun equallyWeakItemsComeInLearningOrder() {
+        // Real keys start with D, F, H and W, so sorting by key alone would put details first.
+        val keyed = listOf(DETAIL to "D", FILL_BLANK to "F", HEADING to "H", WHAT_HAPPENS to "W")
+            .flatMap { (kind, letter) -> (1..5).map { ReviewItem("$letter:$it", kind, listOf(ch(1))) } }
+        val chosen = review(keyed + items(HEADING, 1, 10), remember(keyed, MemoryState(3, today)))
+        assertEquals(keyed.filter { it.kind == FILL_BLANK }, keyed - chosen.toSet(), "the blanks wait")
+    }
+
+    @Test
+    fun aRepeatedItemIsNewInTheLatestStudiedChapterItIsIn() {
+        // In chapters 1, 3 and 9 with 3 studied, it counts as a chapter 3 item: ahead of chapter 2, behind nothing.
+        val repeated = ReviewItem("repeated", HEADING, listOf(ch(1), ch(3), ch(9)))
+        val chosen = review(items(HEADING, 1, 10) + items(HEADING, 2, 19) + repeated, emptyMap())
+        assertEquals((items(HEADING, 2, 19) + repeated).toSet(), chosen.toSet())
+        val behind = review(items(HEADING, 3, 20) + repeated.copy(chapters = listOf(ch(1), ch(2), ch(9))), emptyMap())
+        assertEquals(items(HEADING, 3, 20).toSet(), behind.toSet(), "chapter 9 isn't studied, so it doesn't jump the line")
+    }
+
+    @Test
+    fun newItemsWithinAChapterAreInNoFixedOrder() {
+        val all = items(DETAIL, 1, 60)
+        assertNotEquals(review(all, emptyMap(), seed = 1).toSet(), review(all, emptyMap(), seed = 2).toSet())
     }
 
     @Test
@@ -138,5 +172,14 @@ class ChooseReviewTest {
         val chosen = chooseChapterPractice(dueItems + newItems + rest + elsewhere, memory, ch(2), today, Random(1))
         assertEquals((dueItems + newItems + rest.take(6)).toSet(), chosen.toSet())
         assertEquals(20, chosen.size)
+        assertNotEquals(dueItems.map { it.kind }, chosen.take(6).map { it.kind }, "mixed together")
+    }
+
+    @Test
+    fun chapterPracticeIncludesRepeatedItemsFromEitherChapter() {
+        val repeated = ReviewItem("repeated", HEADING, listOf(ch(1), ch(3)))
+        for (chapter in listOf(1, 3)) {
+            assertEquals(listOf(repeated), chooseChapterPractice(listOf(repeated), emptyMap(), ch(chapter), today, Random(1)))
+        }
     }
 }

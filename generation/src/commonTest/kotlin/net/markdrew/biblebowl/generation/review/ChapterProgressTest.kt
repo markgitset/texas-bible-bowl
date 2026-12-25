@@ -69,6 +69,14 @@ class ChapterProgressTest {
     }
 
     @Test
+    fun aRepeatedHeadingCountsInEachOfItsChapters() {
+        val repeated = ReviewItem("repeated", HEADING, listOf(ch(3), ch(7)))
+        for (chapter in listOf(3, 7)) {
+            assertEquals(100, chapterProgress(ch(chapter), listOf(repeated), remember(listOf(repeated), strong)).percent)
+        }
+    }
+
+    @Test
     fun aChapterWithNothingToPracticeIsEmpty() {
         assertEquals(ChapterProgress(ch(3), 0, emptyList()), chapterProgress(ch(3), emptyList(), emptyMap()))
     }

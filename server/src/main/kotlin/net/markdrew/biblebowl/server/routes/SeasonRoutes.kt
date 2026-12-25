@@ -7,6 +7,9 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.put
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import net.markdrew.biblebowl.api.ApiError
 import net.markdrew.biblebowl.api.Permission
 import net.markdrew.biblebowl.api.SeasonDto
@@ -24,6 +27,8 @@ import net.markdrew.biblebowl.server.security.requirePermission
  * values only linger for visitors who beat the params.js fetch).
  */
 fun Route.seasonRoutes(users: UserRepository, seasons: SeasonRepository) {
+    val json = Json { ignoreUnknownKeys = true }
+
     // Public: the same values the site prints (dates, fees, book) — nothing sensitive.
     get("/seasons/current") {
         call.respond(seasons.current())
@@ -35,7 +40,11 @@ fun Route.seasonRoutes(users: UserRepository, seasons: SeasonRepository) {
         put("/seasons/current") {
             val user = currentUser(users) ?: return@put
             if (!requirePermission(user, Permission.SEASON_MANAGE)) return@put
-            val season = call.receive<SeasonDto>()
+            val sent = call.receive<JsonObject>()
+            val season = json.decodeFromJsonElement<SeasonDto>(sent).let {
+                // Apps from before practice existed don't send its setting, and mustn't turn it off by saving a fee.
+                if ("practiceAccess" in sent) it else it.copy(practiceAccess = seasons.current().practiceAccess)
+            }
             if (season.eventYear < 2000 || season.chapterCount < 1) {
                 return@put call.respond(
                     HttpStatusCode.BadRequest,
