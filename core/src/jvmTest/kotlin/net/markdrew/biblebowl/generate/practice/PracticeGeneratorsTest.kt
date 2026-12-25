@@ -146,6 +146,16 @@ class PracticeGeneratorsTest {
     }
 
     @Test
+    fun findTheVerseOnSomeChaptersStillComparesAgainstTheWholeStudySet() {
+        val studyData = genesisChapters()
+        val firstChapterOnly = studyData.practice(studyData.chapterRefs.take(1))
+        val typst = findTheVerseTypst(PracticeTest(Round.FIND_THE_VERSE, firstChapterOnly, numQuestions = 50, randomSeed = 3))
+        assertTrue(typst.contains("This is the story told in chapter one of the book."), "chapter 1 is covered")
+        assertFalse(typst.contains("This is the story told in chapter two of the book."), "chapter 2 is not")
+        assertFalse(typst.contains("The people of the land listened"), "once in chapter 1, but also in chapters not covered")
+    }
+
+    @Test
     fun quotesAskARepeatedQuotationOnceAndAcceptEveryChapter() {
         val studyData = genesisChapters(quoted = { "Behold, I am with you always." })
         val typst = quotesTypst(PracticeTest(Round.QUOTES, studyData.practice(), numQuestions = 50, randomSeed = 5))!!

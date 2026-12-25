@@ -46,6 +46,11 @@ class UniqueQuotationsTest {
     }
 
     @Test
+    fun dropsAQuotationRepeatedInTheVeryNextVerse() {
+        assertEquals(emptyList(), texts("The boats were tied at the dock.", "The boats were tied at the dock."))
+    }
+
+    @Test
     fun dropsAQuotationFoundInsideALongerVerse() {
         val found = texts("He went up to the city.", "The brothers waited and he went up to the city with them before dark.")
         assertFalse("He went up to the city." in found, "its words are also inside verse 2: $found")
