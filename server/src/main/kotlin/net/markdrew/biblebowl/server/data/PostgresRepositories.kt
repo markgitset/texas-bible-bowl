@@ -198,6 +198,8 @@ class PostgresUserRepository(private val db: Database) : UserRepository {
             it[displayName] = DELETED_USER_NAME
             it[passwordHash] = "" // matches no password (Passwords.verify needs three parts)
             it[personId] = null
+            it[practicePinHash] = null
+            it[practicePinFailures] = 0
             it[deletedAtEpochMs] = System.currentTimeMillis()
         } > 0
         if (scrubbed) {

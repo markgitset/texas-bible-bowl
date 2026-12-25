@@ -13,6 +13,7 @@ import net.markdrew.biblebowl.api.UpsertGuestRequest
 import net.markdrew.biblebowl.api.UpsertIndividualRequest
 import net.markdrew.biblebowl.api.UpsertRosterEntryRequest
 import net.markdrew.biblebowl.model.Book
+import net.markdrew.biblebowl.model.ChapterRef
 import net.markdrew.biblebowl.model.Round
 import net.markdrew.biblebowl.model.StandardStudySet
 import net.markdrew.biblebowl.api.StudyMaterialType
@@ -47,11 +48,14 @@ import net.markdrew.biblebowl.server.data.ParticipantsTable
 import net.markdrew.biblebowl.server.data.PeopleTable
 import net.markdrew.biblebowl.server.data.PersonClaimResult
 import net.markdrew.biblebowl.server.data.PostgresCongregationRepository
+import net.markdrew.biblebowl.server.data.PostgresPracticePins
+import net.markdrew.biblebowl.server.data.PostgresPracticeRepository
 import net.markdrew.biblebowl.server.data.PostgresQuestionRepository
 import net.markdrew.biblebowl.server.data.PostgresRegistrationRepository
 import net.markdrew.biblebowl.server.data.PostgresScoreRepository
 import net.markdrew.biblebowl.server.data.PostgresTesterIdRepository
 import net.markdrew.biblebowl.server.data.PostgresUserRepository
+import net.markdrew.biblebowl.server.data.QuestionStatsTable
 import net.markdrew.biblebowl.server.data.QuestionVotesTable
 import net.markdrew.biblebowl.server.data.QuestionsTable
 import net.markdrew.biblebowl.server.data.RegistrationsTable
@@ -92,7 +96,7 @@ import kotlin.test.assertTrue
  * duration of the class (see [lockSuite]), so a `:server:test` started while another is mid-class
  * waits its turn instead of corrupting it (#147).
  */
-class PostgresRepositoryTest {
+class PostgresRepositoryTest : PracticeRepositoryChecks() {
 
     companion object {
         private val available: Boolean by lazy {
@@ -163,6 +167,7 @@ class PostgresRepositoryTest {
             CongregationsTable.deleteAll()
             RoleGrantsTable.deleteAll()
             StudyMaterialsTable.deleteAll() // before users (created_by FK)
+            QuestionStatsTable.deleteAll() // the other practice tables go with their people (cascade)
             // users.person_id <-> people.managed_by_user_id is a cycle: break both links first.
             UsersTable.update { it[personId] = null }
             PeopleTable.update { it[managedByUserId] = null }
@@ -171,6 +176,45 @@ class PostgresRepositoryTest {
             // Seasons rows are kept: PostgresSeasonRepository seeds the default and ensureSeasonRow
             // fills any referenced year, so tests don't need to recreate them each time.
         }
+    }
+
+    override fun practiceStores(): Stores? {
+        if (!available) return null
+        val practice = PostgresPracticeRepository(db)
+        val registrations = PostgresRegistrationRepository(db, history = practice)
+        return Stores(
+            practice, PostgresPracticePins(db), PostgresUserRepository(db), PostgresCongregationRepository(db),
+            registrations, registrations,
+        )
+    }
+
+    @Test
+    fun deletingAnAccountClearsItsPracticePin() {
+        if (!available) { println("Postgres not reachable — skipping"); return }
+        val users = PostgresUserRepository(db)
+        val pins = PostgresPracticePins(db)
+        val parent = users.create("pin@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList())
+        pins.set(parent.id, "hash")
+        assertTrue(users.deleteAccount(parent.id))
+        assertTrue(!pins.hasPin(parent.id))
+    }
+
+    @Test
+    fun aParentLeavingKeepsThePracticeOfAChildWithTheirOwnAccount() {
+        if (!available) { println("Postgres not reachable — skipping"); return }
+        val users = PostgresUserRepository(db)
+        val practice = PostgresPracticeRepository(db)
+        val registrations = PostgresRegistrationRepository(db, history = practice)
+        val parent = users.create("p@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList())
+        val teen = users.create("teen@tbb.org", "Teen", "2010-05-01", adult = false, passwordHash = "x", roles = emptyList())
+        val teenPersonId = assertNotNull(users.findById(teen.id)?.personId)
+        transaction(db) { PeopleTable.update({ PeopleTable.id eq teenPersonId }) { it[managedByUserId] = parent.id } }
+        practice.setStudiedThrough(teenPersonId, "acts", ChapterRef(Book.ACT, 5))
+
+        registrations.releaseAccount(parent.id)
+        assertTrue(practice.hasHistory(teenPersonId), "the teen still has an account of their own")
+        registrations.releaseAccount(teen.id)
+        assertTrue(!practice.hasHistory(teenPersonId))
     }
 
     @Test
