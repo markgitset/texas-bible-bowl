@@ -79,25 +79,28 @@ object LayoutRevisions {
      * `findTheVerseTypst` — the R1 text-generated practice test. 1 = the corner revision mark;
      * 2 = the answer-column header repeats on the second page, the sheet title shows its "#" before
      * the seed like the key does, and the clue size grows to fill the sheet's two sides; 3 = a clue that
-     * recurs is asked once and the key names every verse it occurs in.
+     * recurs is asked once and the key names every verse it occurs in; 5 = a test of the whole study set
+     * drops the "(ONLY <chapters>)" note from its instructions (4 is taken by pull request 196).
      */
-    const val FIND_THE_VERSE = 3
+    const val FIND_THE_VERSE = 5
 
     /**
      * `quotesTypst` — the R4 text-generated practice test. 1 = the corner revision mark; 2 = two-page
      * fit search with unbreakable questions (choices tight under their question) and chapter headings
      * in the answer key; 3 = repeated quotations are asked once (no longer dropped) and the key names
-     * every place.
+     * every place; 4 = a test of the whole study set drops the "(ONLY <chapters>)" note from
+     * its instructions.
      */
-    const val QUOTES = 3
+    const val QUOTES = 4
 
     /**
      * `eventsTypst` — the R5 text-generated practice test. 1 = the corner revision mark; 2 = two-page
      * fit search with unbreakable questions (choices tight under their question); the key keeps the
      * classic letter + chapter format; 3 = a repeated heading is asked once and the key names every
-     * chapter it begins (twins anywhere in the set, not just the covered chapters).
+     * chapter it begins (twins anywhere in the set, not just the covered chapters); 4 = a test of the
+     * whole study set drops the "(ONLY <chapters>)" note from its instructions.
      */
-    const val EVENTS = 3
+    const val EVENTS = 4
 
     /** `nametagsTypst` — the event nametag sheets. 1 = the corner revision mark. */
     const val NAMETAGS = 1
