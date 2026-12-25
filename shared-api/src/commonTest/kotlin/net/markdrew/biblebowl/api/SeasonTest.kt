@@ -1,5 +1,8 @@
 package net.markdrew.biblebowl.api
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,6 +27,14 @@ class SeasonTest {
         assertEquals("December 31, 2026", formatIsoDate("2026-12-31"))
         // Unparseable input falls through as-is rather than crashing.
         assertEquals("sometime soon", formatIsoDate("sometime soon"))
+    }
+
+    @Test
+    fun aSeasonSavedBeforePracticeExistedHasItOff() {
+        val json = Json { encodeDefaults = true }
+        val saved = json.encodeToJsonElement(SeasonDto.serializer(), FALLBACK_SEASON.copy(practiceAccess = PracticeAccess.ON))
+        val olderSave = JsonObject(saved.jsonObject.filterKeys { it != "practiceAccess" })
+        assertEquals(PracticeAccess.OFF, json.decodeFromJsonElement(SeasonDto.serializer(), olderSave).practiceAccess)
     }
 
     @Test

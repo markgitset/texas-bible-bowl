@@ -21,6 +21,7 @@ import net.markdrew.biblebowl.api.ContactPreference
 import net.markdrew.biblebowl.api.EventSiteDto
 import net.markdrew.biblebowl.api.ModerateQuestionRequest
 import net.markdrew.biblebowl.api.Permission
+import net.markdrew.biblebowl.api.PracticeAccess
 import net.markdrew.biblebowl.api.QuestionDto
 import net.markdrew.biblebowl.api.QuestionStatus
 import net.markdrew.biblebowl.api.RegisterRequest
@@ -297,7 +298,7 @@ class ApplicationTest {
         )
         val updated = season.copy(
             eventScripture = "Luke", studySet = "luke", bookCode = "LUK", chapterCount = 24,
-            eventTheme = "Certainty", registrationEnabled = true,
+            eventTheme = "Certainty", registrationEnabled = true, practiceAccess = PracticeAccess.BY_LINK,
         )
         val put = api.put("/seasons/current") {
             header(HttpHeaders.Authorization, "Bearer ${admin.token}")
@@ -310,6 +311,8 @@ class ApplicationTest {
         // The feature toggles ride along on the season; both default off (deploy-dark) until flipped.
         assertEquals(true, after.registrationEnabled)
         assertEquals(false, after.gradingEnabled)
+        assertEquals(PracticeAccess.OFF, season.practiceAccess)
+        assertEquals(PracticeAccess.BY_LINK, after.practiceAccess)
         assertTrue(api.get("/health").bodyAsText().contains("Luke"))
 
         // Nonsense payloads are rejected.

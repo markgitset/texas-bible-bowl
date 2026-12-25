@@ -254,6 +254,13 @@ data class EventSiteDto(
 )
 
 /**
+ * How far practice has launched: [OFF] for everyone but global admins, [BY_LINK] for any signed-in
+ * account that has the address though no menu shows it (for trying it out), or [ON].
+ */
+@Serializable
+enum class PracticeAccess { OFF, BY_LINK, ON }
+
+/**
  * The season parameters shared by the static site and the app (docs/gui-redesign.md §3): the exact
  * field set of the Hugo site's `[params]`, plus [bookCode]/[chapterCount] for the app's study
  * scoping. Served publicly at `GET /seasons/current`; edited in-app by SEASON_MANAGE holders.
@@ -324,6 +331,8 @@ data class SeasonDto(
     val registrationEnabled: Boolean = false,
     /** Feature toggle like [registrationEnabled] for scoring: grading desk, standings, score release, My Scores. */
     val gradingEnabled: Boolean = false,
+    /** Who can open practice (the daily review, Progress, Find the Verse). Global admins always can. */
+    val practiceAccess: PracticeAccess = PracticeAccess.OFF,
     /**
      * The season's event location(s). Empty or a single site = the frictionless single-site path
      * (nothing to pick); two or more = each congregation's registration must pin to one site
