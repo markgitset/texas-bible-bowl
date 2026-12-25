@@ -21,76 +21,92 @@ import io.ktor.http.contentType
 import io.ktor.http.escapeIfNeeded
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
+import net.markdrew.biblebowl.api.AddCabinAssignmentRequest
+import net.markdrew.biblebowl.api.AddPracticePersonRequest
+import net.markdrew.biblebowl.api.AddTribeLeaderRequest
 import net.markdrew.biblebowl.api.ApiError
 import net.markdrew.biblebowl.api.AssignMemberTeamRequest
 import net.markdrew.biblebowl.api.AttachPersonRequest
 import net.markdrew.biblebowl.api.AuthResponse
+import net.markdrew.biblebowl.api.ChangePasswordRequest
+import net.markdrew.biblebowl.api.ChapterDto
 import net.markdrew.biblebowl.api.ClaimPersonRequest
 import net.markdrew.biblebowl.api.ClaimPersonResponse
-import net.markdrew.biblebowl.api.MergePeopleRequest
-import net.markdrew.biblebowl.api.MergePeopleResponse
-import net.markdrew.biblebowl.api.MyPeopleResponse
-import net.markdrew.biblebowl.api.PeopleSearchResponse
-import net.markdrew.biblebowl.api.PersonRelation
-import net.markdrew.biblebowl.api.PersonWithParticipationsDto
 import net.markdrew.biblebowl.api.ClearPdfCacheResponse
 import net.markdrew.biblebowl.api.CodeSuggestionResponse
 import net.markdrew.biblebowl.api.CongregationDto
 import net.markdrew.biblebowl.api.CreateCongregationRequest
+import net.markdrew.biblebowl.api.DeleteAccountRequest
 import net.markdrew.biblebowl.api.EnrollContestantRequest
+import net.markdrew.biblebowl.api.FindVerseQuestionDto
+import net.markdrew.biblebowl.api.FindVerseRunRequest
+import net.markdrew.biblebowl.api.ForgotPasswordRequest
 import net.markdrew.biblebowl.api.GradingSheetResponse
 import net.markdrew.biblebowl.api.HeadingDto
-import net.markdrew.biblebowl.api.VerseQuestionDto
 import net.markdrew.biblebowl.api.HeadingSize
+import net.markdrew.biblebowl.api.HousingResponse
+import net.markdrew.biblebowl.api.ImportScoresReport
+import net.markdrew.biblebowl.api.ImportScoresRequest
 import net.markdrew.biblebowl.api.IndexEntryDto
-import net.markdrew.biblebowl.api.ChangePasswordRequest
-import net.markdrew.biblebowl.api.DeleteAccountRequest
-import net.markdrew.biblebowl.api.ForgotPasswordRequest
 import net.markdrew.biblebowl.api.LoginRequest
+import net.markdrew.biblebowl.api.MergePeopleRequest
+import net.markdrew.biblebowl.api.MergePeopleResponse
 import net.markdrew.biblebowl.api.ModerateQuestionRequest
+import net.markdrew.biblebowl.api.MyPeopleResponse
 import net.markdrew.biblebowl.api.MyRegistrationResponse
 import net.markdrew.biblebowl.api.MyScoresResponse
+import net.markdrew.biblebowl.api.PeopleSearchResponse
+import net.markdrew.biblebowl.api.PersonRelation
+import net.markdrew.biblebowl.api.PersonWithParticipationsDto
+import net.markdrew.biblebowl.api.PRACTICE_DEVICE_PERSON
+import net.markdrew.biblebowl.api.PracticeAnswerRequest
+import net.markdrew.biblebowl.api.PracticeAnswerResponse
+import net.markdrew.biblebowl.api.PracticeDeviceResponse
+import net.markdrew.biblebowl.api.PracticeHomeDto
+import net.markdrew.biblebowl.api.PracticePeopleResponse
+import net.markdrew.biblebowl.api.PracticePersonDto
+import net.markdrew.biblebowl.api.PracticeProgressDto
+import net.markdrew.biblebowl.api.PracticeSessionDto
 import net.markdrew.biblebowl.api.QuestionDto
 import net.markdrew.biblebowl.api.QuestionStatus
 import net.markdrew.biblebowl.api.RegisterRequest
-import net.markdrew.biblebowl.api.ResetPasswordRequest
 import net.markdrew.biblebowl.api.RegistrationDeskResponse
 import net.markdrew.biblebowl.api.RegistrationDto
 import net.markdrew.biblebowl.api.RegistrationUpdateResponse
+import net.markdrew.biblebowl.api.ReorderStudyMaterialsRequest
+import net.markdrew.biblebowl.api.ResetPasswordRequest
 import net.markdrew.biblebowl.api.RoleGrant
 import net.markdrew.biblebowl.api.SaveScoresRequest
-import net.markdrew.biblebowl.api.ImportScoresReport
-import net.markdrew.biblebowl.api.ImportScoresRequest
 import net.markdrew.biblebowl.api.ScoreEntryDto
 import net.markdrew.biblebowl.api.SeasonDto
-import net.markdrew.biblebowl.api.AddCabinAssignmentRequest
-import net.markdrew.biblebowl.api.AddTribeLeaderRequest
-import net.markdrew.biblebowl.api.HousingResponse
-import net.markdrew.biblebowl.api.TribesResponse
-import net.markdrew.biblebowl.api.UpsertTribeRequest
 import net.markdrew.biblebowl.api.SetCheckoutDutyRequest
-import net.markdrew.biblebowl.api.UpsertCabinRequest
 import net.markdrew.biblebowl.api.SetPaidRequest
+import net.markdrew.biblebowl.api.SetPinRequest
 import net.markdrew.biblebowl.api.SetRegistrationSiteRequest
-import net.markdrew.biblebowl.api.ShirtSize
 import net.markdrew.biblebowl.api.SetScoresReleasedRequest
+import net.markdrew.biblebowl.api.ShirtSize
 import net.markdrew.biblebowl.api.StandingsResponse
-import net.markdrew.biblebowl.api.TesterListResponse
-import net.markdrew.biblebowl.api.UpdateCongregationRequest
-import net.markdrew.biblebowl.api.UpdateProfileRequest
-import net.markdrew.biblebowl.api.UpsertGuestRequest
-import net.markdrew.biblebowl.api.UpsertIndividualRequest
-import net.markdrew.biblebowl.api.UpsertRosterEntryRequest
-import net.markdrew.biblebowl.api.UpsertTeamRequest
-import net.markdrew.biblebowl.model.Round
-import net.markdrew.biblebowl.api.ReorderStudyMaterialsRequest
 import net.markdrew.biblebowl.api.StudyMaterialDto
 import net.markdrew.biblebowl.api.StudyMaterialsResponse
 import net.markdrew.biblebowl.api.StudyScopeParams
 import net.markdrew.biblebowl.api.StudySection
-import net.markdrew.biblebowl.api.UpsertStudyMaterialRequest
 import net.markdrew.biblebowl.api.SubmitQuestionRequest
+import net.markdrew.biblebowl.api.SwitchRequest
+import net.markdrew.biblebowl.api.TesterListResponse
+import net.markdrew.biblebowl.api.TribesResponse
+import net.markdrew.biblebowl.api.UpdateCongregationRequest
+import net.markdrew.biblebowl.api.UpdateProfileRequest
+import net.markdrew.biblebowl.api.UpsertCabinRequest
+import net.markdrew.biblebowl.api.UpsertGuestRequest
+import net.markdrew.biblebowl.api.UpsertIndividualRequest
+import net.markdrew.biblebowl.api.UpsertRosterEntryRequest
+import net.markdrew.biblebowl.api.UpsertStudyMaterialRequest
+import net.markdrew.biblebowl.api.UpsertTeamRequest
+import net.markdrew.biblebowl.api.UpsertTribeRequest
 import net.markdrew.biblebowl.api.UserDto
+import net.markdrew.biblebowl.api.VerseQuestionDto
+import net.markdrew.biblebowl.api.VerseRunDto
+import net.markdrew.biblebowl.model.Round
 
 /**
  * Platform-provided HTTP client, pre-configured with JSON content negotiation.
@@ -130,9 +146,18 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
         user = null
     }
 
-    private fun HttpRequestBuilder.authorize() {
-        token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+    /**
+     * The token of a child's device, which opens only that child's practice. While it's set, one person's practice
+     * calls carry it in place of [token]; nothing else ever does.
+     */
+    var practiceToken: String? = null
+
+    private fun HttpRequestBuilder.authorize(bearer: String? = token) {
+        bearer?.let { header(HttpHeaders.Authorization, "Bearer $it") }
     }
+
+    /** For calls about one person's practice, which take either token. */
+    private fun HttpRequestBuilder.authorizePractice() = authorize(practiceToken ?: token)
 
     /**
      * Appends the canonical study-scope query parameters ([StudyScopeParams]): the study-set slug,
@@ -993,6 +1018,97 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
 
     suspend fun deleteStudyMaterial(id: String): StudyMaterialsResponse =
         client.delete("$baseUrl/study-materials/$id") { authorize() }.bodyOrThrow()
+
+    // --- Practice: the account's people -------------------------------------------------------------
+
+    /** Everyone the signed-in account may practice as, themselves first. */
+    suspend fun practicePeople(): PracticePeopleResponse =
+        client.get("$baseUrl/practice/people") { authorize() }.bodyOrThrow()
+
+    /** Adds a child, or returns the one already there with the same name and birthday. */
+    suspend fun addPracticePerson(req: AddPracticePersonRequest): PracticePersonDto =
+        client.post("$baseUrl/practice/people") {
+            authorize(); contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow()
+
+    suspend fun setPracticePin(req: SetPinRequest) {
+        client.put("$baseUrl/practice/pin") {
+            authorize(); contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow<Unit>()
+    }
+
+    /** A token for a device that only [personId] will use; keep it in [practiceToken] there. Needs a PIN set. */
+    suspend fun practiceDevice(personId: String): PracticeDeviceResponse =
+        client.post("$baseUrl/practice/people/$personId/device") { authorize() }.bodyOrThrow()
+
+    /** Signs out every child's device this account has set up. */
+    suspend fun signOutPracticeDevices() {
+        client.delete("$baseUrl/practice/devices") { authorize() }.bodyOrThrow<Unit>()
+    }
+
+    /** Erases everything [personId] has practiced, but keeps the person. */
+    suspend fun erasePractice(personId: String) {
+        client.delete("$baseUrl/practice/people/$personId/history") { authorize() }.bodyOrThrow<Unit>()
+    }
+
+    suspend fun removePracticePerson(personId: String) {
+        client.delete("$baseUrl/practice/people/$personId") { authorize() }.bodyOrThrow<Unit>()
+    }
+
+    /** From a child's device, with the PIN or the account password: who it could change to. */
+    suspend fun practiceSwitchPeople(req: SwitchRequest): PracticePeopleResponse =
+        client.post("$baseUrl/practice/switch/people") {
+            authorize(practiceToken); contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow()
+
+    /** From a child's device, with the PIN or the account password: a token for someone else on the account. */
+    suspend fun practiceSwitch(req: SwitchRequest): PracticeDeviceResponse =
+        client.post("$baseUrl/practice/switch") {
+            authorize(practiceToken); contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow()
+
+    // --- Practice: one person -----------------------------------------------------------------------
+
+    /** A child's device is always "me", because their id can change when a registration is joined to them. */
+    private fun practiceUrl(personId: String): String =
+        "$baseUrl/practice/people/${if (practiceToken == null) personId else PRACTICE_DEVICE_PERSON}"
+
+    suspend fun practiceHome(personId: String): PracticeHomeDto =
+        client.get("${practiceUrl(personId)}") { authorizePractice() }.bodyOrThrow()
+
+    /** Sets the last chapter [personId] has studied. */
+    suspend fun setStudiedThrough(personId: String, chapter: ChapterDto): PracticeHomeDto =
+        client.put("${practiceUrl(personId)}/through") {
+            authorizePractice(); contentType(ContentType.Application.Json); setBody(chapter)
+        }.bodyOrThrow()
+
+    /** Today's review: a new one, or the one already started. */
+    suspend fun startDaily(personId: String): PracticeSessionDto =
+        client.post("${practiceUrl(personId)}/daily") { authorizePractice() }.bodyOrThrow()
+
+    suspend fun startChapterPractice(personId: String, chapter: ChapterDto): PracticeSessionDto =
+        client.post("${practiceUrl(personId)}/chapter") {
+            authorizePractice(); contentType(ContentType.Application.Json); setBody(chapter)
+        }.bodyOrThrow()
+
+    /** Safe to send again after a lost connection: the server counts each try once. */
+    suspend fun sendPracticeAnswer(personId: String, sessionId: String, req: PracticeAnswerRequest): PracticeAnswerResponse =
+        client.post("${practiceUrl(personId)}/sessions/$sessionId/answers") {
+            authorizePractice(); contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow()
+
+    suspend fun practiceProgress(personId: String): PracticeProgressDto =
+        client.get("${practiceUrl(personId)}/progress") { authorizePractice() }.bodyOrThrow()
+
+    /** Up to ten quotations to look up. */
+    suspend fun findTheVerse(personId: String): List<FindVerseQuestionDto> =
+        client.post("${practiceUrl(personId)}/find-the-verse") { authorizePractice() }.bodyOrThrow()
+
+    /** Safe to send again: a run is saved once under its id. */
+    suspend fun saveVerseRun(personId: String, req: FindVerseRunRequest): VerseRunDto =
+        client.post("${practiceUrl(personId)}/find-the-verse/runs") {
+            authorizePractice(); contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow()
 
     /**
      * Returns the response body decoded as [T], or throws [ApiException] with the server's error message on

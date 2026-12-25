@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.server.routes
 
+import net.markdrew.biblebowl.server.data.closeAccount
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.ratelimit.RateLimitName
@@ -208,10 +209,7 @@ fun Route.authRoutes(
                     )
                     return@post
                 }
-                // People first: if the second step failed, what's left is an intact account that
-                // can simply try again, never a deleted one still attached to person records.
-                people?.releaseAccount(user.id)
-                users.deleteAccount(user.id)
+                users.closeAccount(user.id, people)
                 resets.delete(user.id)
                 call.respond(mapOf("status" to "deleted"))
             }

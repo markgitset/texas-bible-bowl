@@ -1,5 +1,7 @@
 package net.markdrew.biblebowl.server.data
 
+import java.util.UUID
+import org.jetbrains.exposed.v1.jdbc.insert
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.api.PracticeQuestionDto
@@ -26,6 +28,9 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsert
+
+/** How [PracticeSessionsTable.answers] looks before the first one. */
+private const val NO_ANSWERS = "{}"
 
 /**
  * Practice in Postgres. Calls made inside another repository's transaction on the same database join it.
@@ -75,6 +80,16 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
             .singleOrNull()?.toSession()
     }
 
+    override fun dropUnstartedReview(personId: String, studySet: String, day: Int): Unit = transaction(db) {
+        lockPeople(personId) // so that an answer on its way is either saved first or finds nothing to answer
+        PracticeSessionsTable.deleteWhere {
+            isDaily(personId, studySet) and (PracticeSessionsTable.day eq day) and isUnanswered() and
+                (PracticeSessionsTable.completed eq false)
+        }
+    }
+
+    private fun isUnanswered(): Op<Boolean> = PracticeSessionsTable.answers eq NO_ANSWERS
+
     private fun isDaily(personId: String, studySet: String): Op<Boolean> = (PracticeSessionsTable.personId eq personId) and
         (PracticeSessionsTable.studySet eq studySet) and PracticeSessionsTable.chapter.isNull()
 
@@ -97,6 +112,12 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
 
     override fun createSession(session: PracticeSession): PracticeSession = transaction(db) {
         ensureSettings(session.personId, session.studySet)
+        session.chapter?.let { chapter ->
+            PracticeSessionsTable.deleteWhere {
+                (PracticeSessionsTable.personId eq session.personId) and (PracticeSessionsTable.studySet eq session.studySet) and
+                    (PracticeSessionsTable.chapter eq chapter.serialize()) and isUnanswered()
+            }
+        }
         // The one-daily index settles two requests at once: the later one inserts nothing and reads the winner.
         val inserted = PracticeSessionsTable.insertIgnore {
             it[id] = session.id
@@ -121,23 +142,23 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
         elapsedMs: Long,
         division: Division?,
         today: Int,
-    ): AnswerOutcome = transaction(db) {
+    ): AnswerResult = transaction(db) {
         // Held until this commits, so the same answer sent twice at once is still counted once.
         lockPeople(personId)
-        val session = session(personId, sessionId) ?: return@transaction AnswerOutcome.OUT_OF_ORDER
-        val question = session.questions.getOrNull(index) ?: return@transaction AnswerOutcome.OUT_OF_ORDER
-        val tries = session.answers[index].orEmpty()
-        if (attempt < tries.size) return@transaction AnswerOutcome.ALREADY_RECORDED
-        if (attempt > tries.size) return@transaction AnswerOutcome.OUT_OF_ORDER
+        val session = session(personId, sessionId) ?: return@transaction AnswerResult(AnswerOutcome.NO_SESSION)
+        fun daysOnceDone(done: Boolean) = if (done) completedDays(personId, session.studySet) else null
+        session.refusal(index, attempt, today)?.let { return@transaction AnswerResult(it, daysOnceDone(session.completed)) }
 
-        val answers = session.answers + (index to tries + correct)
+        val question = session.questions[index]
+        val answers = session.answers + (index to session.answers[index].orEmpty() + correct)
+        val isCompleted = answers.size == session.questions.size
         PracticeSessionsTable.update({ PracticeSessionsTable.id eq sessionId }) {
             it[PracticeSessionsTable.answers] = json.encodeToString(answers)
-            it[completed] = answers.size == session.questions.size
+            it[completed] = isCompleted
         }
         val firstEver = attempt == 0 && remember(session, question.itemKey, correct, today)
         addToTotals(session.studySet, question.questionKey, division, correct, elapsedMs, firstEver)
-        AnswerOutcome.RECORDED
+        AnswerResult(AnswerOutcome.RECORDED, daysOnceDone(isCompleted))
     }
 
     /** Updates what [session]'s person knows of [key]. True when they had never answered it before. */
@@ -271,8 +292,32 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
     private fun studySetsOf(person: String): List<String> = PracticeSettingsTable.select(PracticeSettingsTable.studySet)
         .where { PracticeSettingsTable.personId eq person }.map { it[PracticeSettingsTable.studySet] }
 
+    override fun addDevice(userId: String, personId: String): String = transaction(db) {
+        val deviceId = UUID.randomUUID().toString()
+        PracticeDevicesTable.insert {
+            it[id] = deviceId
+            it[PracticeDevicesTable.userId] = userId
+            it[PracticeDevicesTable.personId] = personId
+        }
+        deviceId
+    }
+
+    override fun device(id: String): PracticeDevice? = transaction(db) {
+        PracticeDevicesTable.selectAll().where { PracticeDevicesTable.id eq id }.singleOrNull()
+            ?.let { PracticeDevice(it[PracticeDevicesTable.userId], it[PracticeDevicesTable.personId]) }
+    }
+
+    override fun removeDevice(id: String): Unit = transaction(db) {
+        PracticeDevicesTable.deleteWhere { PracticeDevicesTable.id eq id }
+    }
+
+    override fun removeDevicesOf(userId: String): Unit = transaction(db) {
+        PracticeDevicesTable.deleteWhere { PracticeDevicesTable.userId eq userId }
+    }
+
     override fun merge(keepId: String, mergeId: String): Unit = transaction(db) {
         lockPeople(keepId, mergeId)
+        PracticeDevicesTable.update({ PracticeDevicesTable.personId eq mergeId }) { it[personId] = keepId }
         for (set in studySetsOf(mergeId)) {
             mergeSettings(keepId, mergeId, set)
             mergeMemory(keepId, mergeId, set)

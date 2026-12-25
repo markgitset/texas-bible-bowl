@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.server
 
+import net.markdrew.biblebowl.server.data.PracticeDevice
 import net.markdrew.biblebowl.api.CreateCongregationRequest
 import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.api.Gender
@@ -13,6 +14,9 @@ import net.markdrew.biblebowl.model.Book
 import net.markdrew.biblebowl.model.ChapterRef
 import net.markdrew.biblebowl.server.data.AddMemberResult
 import net.markdrew.biblebowl.server.data.AnswerOutcome.ALREADY_RECORDED
+import net.markdrew.biblebowl.server.data.AnswerOutcome.EXPIRED
+import net.markdrew.biblebowl.server.data.AnswerOutcome.NO_QUESTION
+import net.markdrew.biblebowl.server.data.AnswerOutcome.NO_SESSION
 import net.markdrew.biblebowl.server.data.AnswerOutcome.OUT_OF_ORDER
 import net.markdrew.biblebowl.server.data.AnswerOutcome.RECORDED
 import net.markdrew.biblebowl.server.data.CongregationRepository
@@ -67,7 +71,7 @@ abstract class PracticeRepositoryChecks {
         users.create(email, "Parent", null, adult = true, passwordHash = "x", roles = emptyList()).id
 
     private fun Stores.child(name: String = "Sam", parentId: String = parent()): String =
-        people.addPerson(name, "2015-05-01", parentId).id
+        assertNotNull(people.addPerson(name, "2015-05-01", parentId)).id
 
     /** Everyone the parent manages besides themselves (Postgres gives each account a person of its own). */
     private fun Stores.childrenOf(parentId: String): List<String> =
@@ -85,7 +89,7 @@ abstract class PracticeRepositoryChecks {
 
     private fun Stores.answer(
         session: PracticeSession, index: Int, correct: Boolean = true, attempt: Int = 0, ms: Long = 1000, on: Int = session.day,
-    ) = practice.recordAnswer(session.personId, session.id, index, attempt, correct, ms, Division.JUNIOR, on)
+    ) = practice.recordAnswer(session.personId, session.id, index, attempt, correct, ms, Division.JUNIOR, on).outcome
 
     /** A finished one-question daily review, the least that counts as having practiced. */
     private fun Stores.practiceOn(personId: String, day: Int = today) {
@@ -148,7 +152,7 @@ abstract class PracticeRepositoryChecks {
         answer(session, 0)
         assertNull(practice.session(ruth, session.id))
         assertNull(practice.dailySession(ruth, acts, today))
-        assertEquals(OUT_OF_ORDER, practice.recordAnswer(ruth, session.id, 1, 0, true, 1000, null, today))
+        assertEquals(NO_SESSION, practice.recordAnswer(ruth, session.id, 1, 0, true, 1000, null, today).outcome)
         assertEquals(emptyMap(), practice.memory(ruth, acts))
     }
 
@@ -160,6 +164,56 @@ abstract class PracticeRepositoryChecks {
         val chapterOnce = practice.createSession(newSession(sam, chapter = 3))
         val chapterAgain = practice.createSession(newSession(sam, chapter = 3))
         assertTrue(chapterOnce.id != chapterAgain.id, "a chapter can be practiced as often as they like")
+    }
+
+    @Test
+    fun anUntouchedChapterSessionGivesWayToTheNext() = check {
+        val sam = child()
+        val (daily, untouched, elsewhere) = listOf(null, 3, 4).map { practice.createSession(newSession(sam, chapter = it)) }
+        val used = practice.createSession(newSession(sam, chapter = 3))
+        answer(used, 0)
+        val last = practice.createSession(newSession(sam, chapter = 3))
+        assertNull(practice.session(sam, untouched.id))
+        for (kept in listOf(daily, elsewhere, used, last)) assertNotNull(practice.session(sam, kept.id))
+    }
+
+    @Test
+    fun aReviewIsDroppedOnlyBeforeItsFirstAnswer() = check {
+        val sam = child()
+        practice.dropUnstartedReview(sam, acts, today) // there is none
+        val daily = practice.createSession(newSession(sam))
+        practice.dropUnstartedReview(sam, acts, today + 1)
+        assertEquals(daily, practice.dailySession(sam, acts, today))
+        practice.dropUnstartedReview(sam, acts, today)
+        assertNull(practice.dailySession(sam, acts, today))
+        val started = practice.createSession(newSession(sam))
+        answer(started, 0)
+        practice.dropUnstartedReview(sam, acts, today)
+        assertEquals(started.id, practice.dailySession(sam, acts, today)?.id)
+    }
+
+    @Test
+    fun answeringTheLastQuestionReportsTheDaysPracticed() = check {
+        val sam = child()
+        practiceOn(sam, today - 1)
+        val daily = practice.createSession(newSession(sam))
+        fun answered(index: Int) = practice.recordAnswer(sam, daily.id, index, 0, true, 1000, null, today).completedDays
+        assertNull(answered(0))
+        assertEquals(setOf(today - 1, today), answered(1))
+        assertEquals(setOf(today - 1, today), answered(1), "a resend gets the same reply")
+    }
+
+    @Test
+    fun practiceCanMoveBetweenPeopleWhoStaySeparate() = check {
+        val parentId = parent()
+        val (from, to) = child("Sam", parentId) to child("Samuel", parentId)
+        practiceOn(from)
+        val device = practice.addDevice(parentId, from)
+        people.movePractice(from, to)
+        assertEquals(setOf(today), practice.completedDays(to, acts))
+        assertFalse(practice.hasHistory(from))
+        assertEquals(to, practice.device(device)?.personId)
+        assertEquals(setOf(from, to), childrenOf(parentId).toSet())
     }
 
     @Test
@@ -191,8 +245,12 @@ abstract class PracticeRepositoryChecks {
         assertEquals(OUT_OF_ORDER, answer(session, 0, attempt = 1))
         assertEquals(RECORDED, answer(session, 0, correct = false))
         assertEquals(OUT_OF_ORDER, answer(session, 0, attempt = 2))
-        assertEquals(OUT_OF_ORDER, answer(session, 9), "there is no such question")
-        assertEquals(OUT_OF_ORDER, practice.recordAnswer(sam, "no such session", 0, 0, true, 1, null, today))
+        assertEquals(NO_QUESTION, answer(session, 9))
+        assertEquals(RECORDED, answer(session, 0, attempt = 1, correct = false, on = today + 1))
+        assertEquals(RECORDED, answer(session, 0, attempt = 2, correct = false))
+        assertEquals(NO_QUESTION, answer(session, 0, attempt = 3), "three tries at most")
+        assertEquals(EXPIRED, answer(session, 1, on = today + 2))
+        assertEquals(NO_SESSION, practice.recordAnswer(sam, "no such session", 0, 0, true, 1, null, today).outcome)
     }
 
     @Test
@@ -354,7 +412,7 @@ abstract class PracticeRepositoryChecks {
     @Test
     fun anAddedChildBelongsToTheirParent() = check {
         val parentId = parent()
-        val sam = people.addPerson("  Sam  ", "2015-05-01", parentId)
+        val sam = assertNotNull(people.addPerson("  Sam  ", "2015-05-01", parentId))
         assertEquals("Sam", sam.name)
         assertEquals("2015-05-01", sam.birthdate)
         assertFalse(sam.isAdult)
@@ -435,6 +493,36 @@ abstract class PracticeRepositoryChecks {
         assertIs<MergeResult.SeasonConflict>(people.mergePeople(rosteredId, otherId))
         assertEquals(setOf(today), practice.completedDays(rosteredId, acts))
         assertEquals(setOf(today + 1), practice.completedDays(otherId, acts))
+    }
+
+    @Test
+    fun aDeviceFollowsItsPersonAndIsSignedOutWithTheAccount() = check {
+        val parentId = parent()
+        val otherId = parent("other@tbb.org")
+        val (sam, samuel) = child("Sam", parentId) to child("Samuel", parentId)
+        val device = practice.addDevice(parentId, samuel)
+        val others = practice.addDevice(otherId, child("Ann", otherId))
+        assertEquals(PracticeDevice(parentId, samuel), practice.device(device))
+        people.mergePeople(sam, samuel)
+        assertEquals(PracticeDevice(parentId, sam), practice.device(device))
+        practice.erase(sam)
+        assertEquals(PracticeDevice(parentId, sam), practice.device(device), "erasing practice signs nobody out")
+
+        val second = practice.addDevice(parentId, sam)
+        practice.removeDevice(device)
+        assertEquals(null to PracticeDevice(parentId, sam), practice.device(device) to practice.device(second))
+        practice.removeDevicesOf(parentId)
+        assertNull(practice.device(second))
+        assertNotNull(practice.device(others))
+    }
+
+    @Test
+    fun anAccountManagesOnlyItsOwnPeople() = check {
+        val parentId = parent()
+        val sam = child("Sam", parentId)
+        assertTrue(people.manages(parentId, sam))
+        assertFalse(people.manages(parent("other@tbb.org"), sam))
+        assertFalse(people.manages(parentId, "nobody"))
     }
 
     @Test

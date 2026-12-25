@@ -38,7 +38,8 @@ class ChapterProgressTest {
     fun reportsStrongAndNeededForEachKind() {
         val progress = chapterProgress(ch(3), all, remember(headings.take(1) + details.take(25), strong))
         assertEquals(
-            listOf(KindProgress(HEADING, 1, 3), KindProgress(WHAT_HAPPENS, 0, 3), KindProgress(DETAIL, 10, 10), KindProgress(FILL_BLANK, 0, 5)),
+            listOf(KindProgress(HEADING, 1, 1, 3), KindProgress(WHAT_HAPPENS, 0, 0, 3),
+                KindProgress(DETAIL, 10, 10, 10), KindProgress(FILL_BLANK, 0, 0, 5)),
             progress.kinds,
         )
     }
@@ -46,7 +47,7 @@ class ChapterProgressTest {
     @Test
     fun aShortChapterNeedsOnlyWhatItHas() {
         val seven = items(DETAIL, 3, 7)
-        assertEquals(listOf(KindProgress(DETAIL, 7, 7)), chapterProgress(ch(3), seven, remember(seven, strong)).kinds)
+        assertEquals(listOf(KindProgress(DETAIL, 7, 7, 7)), chapterProgress(ch(3), seven, remember(seven, strong)).kinds)
     }
 
     @Test
@@ -74,6 +75,15 @@ class ChapterProgressTest {
         for (chapter in listOf(3, 7)) {
             assertEquals(100, chapterProgress(ch(chapter), listOf(repeated), remember(listOf(repeated), strong)).percent)
         }
+    }
+
+    @Test
+    fun answeringAnythingOnceStartsIt() {
+        // The first days are all started and nothing strong; without this they would look like no progress at all.
+        val started = remember(headings.take(2) + details.take(12), MemoryState(0, 101))
+        val kinds = chapterProgress(ch(3), all, started).kinds
+        assertEquals(listOf(2, 0, 10, 0), kinds.map { it.started }, "never more than needed")
+        assertEquals(listOf(0, 0, 0, 0), kinds.map { it.strong })
     }
 
     @Test
