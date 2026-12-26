@@ -79,9 +79,10 @@ object LayoutRevisions {
      * `findTheVerseTypst` — the R1 text-generated practice test. 1 = the corner revision mark;
      * 2 = the answer-column header repeats on the second page, the sheet title shows its "#" before
      * the seed like the key does, and the clue size grows to fill the sheet's two sides; 3 = a clue that
-     * recurs is asked once and the key names every verse it occurs in.
+     * recurs is asked once and the key names every verse it occurs in; 4 = a clue whose wording is
+     * anywhere else in the study set is never asked, so every clue has one verse.
      */
-    const val FIND_THE_VERSE = 3
+    const val FIND_THE_VERSE = 4
 
     /**
      * `quotesTypst` — the R4 text-generated practice test. 1 = the corner revision mark; 2 = two-page
