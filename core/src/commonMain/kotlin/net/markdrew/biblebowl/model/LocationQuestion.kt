@@ -2,7 +2,8 @@ package net.markdrew.biblebowl.model
 
 /**
  * A "where is this?" question — the shape of every quiz, practice round, flashcard and export that
- * shows a piece of the text (a heading, a verse, a quote) and asks where it is. [answers] lists
+ * shows a piece of the text (a heading, a verse, a quote) and asks where it is, except Find the
+ * Verse, which asks only wordings found once (`uniqueQuotations`). [answers] lists
  * EVERY place that wording occurs in the study set: usually one, but refrains and repeated headings
  * occur more than once, and each place is a right answer. A heading's place is its first verse, so
  * its chapter is the one it begins in.

@@ -2,35 +2,25 @@ package net.markdrew.biblebowl.generate.practice
 
 import net.markdrew.biblebowl.model.Round
 import net.markdrew.biblebowl.model.BibleUse
-import net.markdrew.biblebowl.generate.normalizeWS
 import net.markdrew.biblebowl.model.FULL_BOOK_FORMAT
 import net.markdrew.biblebowl.model.PracticeContent
-import net.markdrew.biblebowl.model.LocationQuestion
-import net.markdrew.biblebowl.model.StudyData
-import net.markdrew.biblebowl.model.groupByWording
-import net.markdrew.chupacabra.core.length
 
 /**
  * Renders a Round 1 ("Find the Verse") test sheet from the study text and returns the complete Typst source.
  *
  * Picks [PracticeTest.numQuestions] single-verse sentence fragments at least [minCharLength] characters long
- * from the covered chapters and emits them along with an answer key naming every verse each occurs in. Ported from bible-bowl, rewritten to
- * return a string instead of writing a `.typ`/PDF file.
+ * from the covered chapters and emits them along with an answer key naming each one's verse. A fragment whose
+ * wording is anywhere else in the study set is never asked (see [uniqueQuotations]). Ported from bible-bowl,
+ * rewritten to return a string instead of writing a `.typ`/PDF file.
  */
 fun findTheVerseTypst(practiceTest: PracticeTest, minCharLength: Int = 15): String {
     val content: PracticeContent = practiceTest.content
-    val studyData: StudyData = content.studyData
-    val fragments = studyData.oneVerseSentParts.filterKeys { it.length() >= minCharLength }.entries.toList()
-
-    // One clue per wording: a fragment that recurs (anywhere in the set) is asked once, and every verse
-    // it occurs in is a right answer. It's asked when any occurrence is in the covered chapters.
-    val versesToFind: List<LocationQuestion> = groupByWording(fragments) { (range, _) -> studyData.text.substring(range) }
-        .filter { group -> content.allChapters || group.any { (range, _) -> range in content.coveredOffsets } }
+    val quotations: List<Quotation> = uniqueQuotations(content.studyData, minCharLength)
+        .filter { content.allChapters || it.range in content.coveredOffsets }
         .shuffled(practiceTest.random)
         .take(practiceTest.numQuestions)
-        .map { group -> LocationQuestion(studyData.text.substring(group.first().key), group.map { it.value }.sorted()) }
 
-    return buildString { appendFindTheVerse(versesToFind, practiceTest) }
+    return buildString { appendFindTheVerse(quotations, practiceTest) }
 }
 
 /** True when [inner] lies wholly inside this range. */
@@ -63,10 +53,10 @@ fun removeUnmatchedCharPair(s: String, charPair: String): String {
     return s
 }
 
-/** Appends the Round 1 Typst test sheet (questions + answer key) for these reference/verse pairs. */
-private fun Appendable.appendFindTheVerse(versesToFind: List<LocationQuestion>, practiceTest: PracticeTest) {
+/** Appends the Round 1 Typst test sheet (questions + answer key) for these quotations. */
+private fun Appendable.appendFindTheVerse(quotations: List<Quotation>, practiceTest: PracticeTest) {
     val seedString = "%04d".format(practiceTest.randomSeed)
-    val minutes = Round.FIND_THE_VERSE.minutesAtPaceFor(versesToFind.size)
+    val minutes = Round.FIND_THE_VERSE.minutesAtPaceFor(quotations.size)
     val chapters: String = practiceTest.content.coveredChaptersString()
     val multiBook = practiceTest.content.studyData.isMultiBook
     val coverage = if (practiceTest.content.allChapters) "" else " (ONLY $chapters)"
@@ -111,10 +101,7 @@ private fun Appendable.appendFindTheVerse(versesToFind: List<LocationQuestion>, 
     """.trimIndent()
     )
 
-    versesToFind.forEach { refVerse ->
-        val clue = removeUnmatchedCharPairs(refVerse.prompt.normalizeWS())
-        appendLine("  [${escapeTypst(clue)}],")
-    }
+    quotations.forEach { appendLine("  [${escapeTypst(it.text)}],") }
 
     appendLine(
         """
@@ -183,15 +170,11 @@ private fun Appendable.appendFindTheVerse(versesToFind: List<LocationQuestion>, 
     """.trimIndent()
     )
 
-    versesToFind.forEach { question ->
-        // Every verse the clue occurs in is a right answer; each is listed with its heading(s).
-        val places = question.answers.map { verseRef ->
-            val headingsList: List<String> = practiceTest.content.studyData.headingsIntersecting(verseRef)
-            if (headingsList.isEmpty()) throw Exception("No chapter heading(s) found for $verseRef!")
-            "*${escapeTypst(verseRef.format(FULL_BOOK_FORMAT))}* \\ \n    " +
-                headingsList.joinToString(" AND \\ \n    ") { h -> escapeTypst(h) }
-        }
-        append("  + " + places.joinToString(" \\ \n    _or_ ") + "\n")
+    quotations.forEach { (_, _, verseRef) ->
+        val headingsList: List<String> = practiceTest.content.studyData.headingsIntersecting(verseRef)
+        if (headingsList.isEmpty()) throw Exception("No chapter heading(s) found for $verseRef!")
+        append("  + *${escapeTypst(verseRef.format(FULL_BOOK_FORMAT))}* \\ \n    ")
+        append(headingsList.joinToString(" AND \\ \n    ") { h -> escapeTypst(h) } + "\n")
     }
 
     appendLine(
