@@ -165,6 +165,28 @@ class PracticeGeneratorsTest {
     }
 
     @Test
+    fun quotesOverALaterSpanAskNothingFromTheChaptersBeforeIt() {
+        val studyData = genesisChapters(chapterCount = 5)
+        val chapters2To5 = studyData.practice(studyData.chapterRefs.drop(1))
+        val typst = quotesTypst(PracticeTest(Round.QUOTES, chapters2To5, numQuestions = 50, randomSeed = 5))!!
+        val asked = Regex("told in chapter (\\w+) of the book").findAll(typst.substringBefore("ANSWER KEY"))
+            .map { it.groupValues[1] }.toList()
+        assertEquals(listOf("five", "four", "three", "two"), asked.sorted())
+    }
+
+    @Test
+    fun quotesOverALaterSpanStillAskAQuotationThatAlsoOccursBeforeIt() {
+        val studyData = genesisChapters(
+            chapterCount = 5,
+            quoted = { if (it == "One" || it == "Three") "Behold, I am with you always." else "This is the story of chapter $it." },
+        )
+        val chapters2To5 = studyData.practice(studyData.chapterRefs.drop(1))
+        val typst = quotesTypst(PracticeTest(Round.QUOTES, chapters2To5, numQuestions = 50, randomSeed = 5))!!
+        assertEquals(1, Regex("Behold, I am with you always").findAll(typst.substringBefore("ANSWER KEY")).count())
+        assertTrue(typst.substringAfter("ANSWER KEY").contains("1:1 or 3:1"), "the key names every place")
+    }
+
+    @Test
     fun eventsAskARepeatedHeadingOnceAndAcceptEveryChapter() {
         val studyData = genesisChapters(heading = { if (it == "Two" || it == "Four") "The Same Heading" else "Heading $it" })
         val typst = eventsTypst(PracticeTest(Round.EVENTS, studyData.practice(), numQuestions = 50, randomSeed = 5))!!
