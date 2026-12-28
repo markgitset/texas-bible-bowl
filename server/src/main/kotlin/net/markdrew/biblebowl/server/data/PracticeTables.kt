@@ -44,6 +44,14 @@ object FindVerseRunsTable : Table("find_verse_runs") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/** `V9__practice_devices.sql` explains it. */
+object PracticeDevicesTable : Table("practice_devices") {
+    val id = varchar("id", 36)
+    val userId = varchar("user_id", 36).references(UsersTable.id)
+    val personId = varchar("person_id", 36).references(PeopleTable.id)
+    override val primaryKey = PrimaryKey(id)
+}
+
 object QuestionStatsTable : Table("question_stats") {
     val studySet = varchar("study_set", 64)
     val questionKey = text("question_key")

@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.server.routes
 
+import net.markdrew.biblebowl.server.data.closeAccount
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.receive
@@ -70,8 +71,7 @@ fun Route.userRoutes(
                 )
             }
             call.application.environment.log.info("Account ${target.id} deleted by administrator ${user.id}")
-            people?.releaseAccount(target.id) // people first — see the self-service route
-            users.deleteAccount(target.id)
+            users.closeAccount(target.id, people)
             resets?.delete(target.id)
             call.respond(mapOf("status" to "deleted"))
         }

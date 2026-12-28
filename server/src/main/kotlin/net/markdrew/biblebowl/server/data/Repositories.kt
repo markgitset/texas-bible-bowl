@@ -13,6 +13,7 @@ import net.markdrew.biblebowl.model.ChapterRef
 import net.markdrew.biblebowl.model.Round
 import net.markdrew.biblebowl.model.bookFromRefs
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.ConcurrentHashMap
 
 /** Server-side user record (never leaves the server as-is; mapped to UserDto for clients). */
@@ -68,6 +69,8 @@ interface UserRepository {
      * doesn't exist.
      */
     fun linkPerson(userId: String, personId: String)
+    /** Links whichever account was [fromId] to [toId]. Call it after [PeopleRepository.mergePeople]. */
+    fun personMerged(fromId: String, toId: String)
     /**
      * Deletes the account: its email, display name, password, role grants and person link are
      * scrubbed, and it stops resolving through [findById]/[findByEmail]/[search]. The id survives
@@ -140,6 +143,8 @@ sealed interface QuestionScope {
 }
 
 interface QuestionRepository {
+    /** Goes up whenever a question may have been approved or withdrawn here, so that others can keep what they've read. */
+    val approvals: Int
     /** Inserts a PENDING question scoped to [book] (the caller resolves it; see core bookFromRefs). */
     fun submit(authorId: String, authorName: String?, req: SubmitQuestionRequest, book: Book): QuestionDto
     /**
@@ -213,6 +218,10 @@ class InMemoryUserRepository : UserRepository {
         byId.computeIfPresent(userId) { _, record -> record.copy(personId = personId) }
     }
 
+    override fun personMerged(fromId: String, toId: String) {
+        byId.replaceAll { _, record -> if (record.personId == fromId) record.copy(personId = toId) else record }
+    }
+
     override fun deleteAccount(userId: String): Boolean {
         val record = byId.remove(userId) ?: return false
         idByEmail.remove(record.email)
@@ -263,6 +272,9 @@ class InMemoryUserRepository : UserRepository {
 }
 
 class InMemoryQuestionRepository : QuestionRepository {
+    private val approvalCount = AtomicInteger()
+    override val approvals: Int get() = approvalCount.get()
+
     private val byId = ConcurrentHashMap<String, QuestionDto>()
     private val voters = ConcurrentHashMap<String, MutableSet<String>>()
 
@@ -305,6 +317,7 @@ class InMemoryQuestionRepository : QuestionRepository {
     override fun setStatus(id: String, status: QuestionStatus): QuestionDto? {
         val updated = byId[id]?.copy(status = status) ?: return null
         byId[id] = updated
+        approvalCount.incrementAndGet()
         return updated
     }
 
@@ -338,6 +351,7 @@ class InMemoryQuestionRepository : QuestionRepository {
             )
             voters[id] = ConcurrentHashMap.newKeySet()
         }
+        approvalCount.incrementAndGet()
         return requests.size
     }
 }

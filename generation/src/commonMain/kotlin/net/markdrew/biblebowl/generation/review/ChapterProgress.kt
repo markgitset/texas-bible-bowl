@@ -3,8 +3,8 @@ package net.markdrew.biblebowl.generation.review
 import net.markdrew.biblebowl.api.PracticeKind
 import net.markdrew.biblebowl.model.ChapterRef
 
-/** [strong] of the [needed] items of one [kind]; [strong] never exceeds [needed]. */
-data class KindProgress(val kind: PracticeKind, val strong: Int, val needed: Int)
+/** [strong] of the [needed] items of one [kind], and how many have been [started]. Neither exceeds [needed]. */
+data class KindProgress(val kind: PracticeKind, val strong: Int, val started: Int, val needed: Int)
 
 /** How well one person knows a [chapter]. [kinds] holds only the kinds the chapter has, in learning order. */
 data class ChapterProgress(val chapter: ChapterRef, val percent: Int, val kinds: List<KindProgress>)
@@ -17,7 +17,12 @@ fun chapterProgress(chapter: ChapterRef, items: List<ReviewItem>, memory: Map<St
     val byKind = items.filter { chapter in it.chapters }.groupBy { it.kind }
     val kinds = byKind.entries.sortedBy { it.key }.map { (kind, ofKind) ->
         val needed = minOf(kind.target ?: ofKind.size, ofKind.size)
-        KindProgress(kind, ofKind.count { memory[it.key]?.isStrong == true }.coerceAtMost(needed), needed)
+        KindProgress(
+            kind,
+            strong = ofKind.count { memory[it.key]?.isStrong == true }.coerceAtMost(needed),
+            started = ofKind.count { it.key in memory }.coerceAtMost(needed),
+            needed = needed,
+        )
     }
     val totalWeight = kinds.sumOf { it.kind.weight }
     // Whole-number arithmetic over a common denominator, so rounding error can't turn 30% into 29%.

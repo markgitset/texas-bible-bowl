@@ -1,6 +1,8 @@
 package net.markdrew.biblebowl.server.data
 
+import java.util.UUID
 import net.markdrew.biblebowl.api.Division
+import net.markdrew.biblebowl.api.MAX_PRACTICE_ATTEMPTS
 import net.markdrew.biblebowl.api.PracticeQuestionDto
 import net.markdrew.biblebowl.api.VerseAnswerDto
 import net.markdrew.biblebowl.generation.review.MemoryState
@@ -27,6 +29,9 @@ interface PersonHistory {
     }
 }
 
+/** A child's own device: it practices as [personId], for as long as they belong to the account [userId]. */
+data class PracticeDevice(val userId: String, val personId: String)
+
 /**
  * A set of questions one person was given on [day]. A null [chapter] is the daily review; otherwise it's extra
  * practice on that chapter. [answers] holds right or wrong for each try at a question, by its index.
@@ -41,6 +46,19 @@ data class PracticeSession(
     val answers: Map<Int, List<Boolean>>,
     val completed: Boolean,
 )
+
+/** What stands in the way of recording try number [attempt] at question [index] on [today], or null if nothing does. */
+internal fun PracticeSession.refusal(index: Int, attempt: Int, today: Int): AnswerOutcome? {
+    val tries = answers[index].orEmpty().size
+    return when {
+        // A review started before midnight may be finished after it.
+        day < today - 1 -> AnswerOutcome.EXPIRED
+        index !in questions.indices || attempt !in 0 until MAX_PRACTICE_ATTEMPTS -> AnswerOutcome.NO_QUESTION
+        attempt < tries -> AnswerOutcome.ALREADY_RECORDED
+        attempt > tries -> AnswerOutcome.OUT_OF_ORDER
+        else -> null
+    }
+}
 
 /** One question's totals for one division (null = unknown). The first* totals count only people's first tries. */
 data class QuestionTotals(
@@ -61,12 +79,28 @@ enum class AnswerOutcome {
     RECORDED,
     /** That try was already saved: a resend after a lost connection. Nothing changed. */
     ALREADY_RECORDED,
-    /** No such question for this person, or an earlier try at it hasn't arrived. Nothing changed. */
+    /** An earlier try at that question hasn't arrived. Nothing changed. */
     OUT_OF_ORDER,
+    /** The person has no such session. */
+    NO_SESSION,
+    /** The session is from too many days ago. */
+    EXPIRED,
+    /** The session has no such question, or nobody gets that many tries. */
+    NO_QUESTION,
 }
+
+/** [completedDays] is every day the person has finished a review for that book, once this session is finished. */
+class AnswerResult(val outcome: AnswerOutcome, val completedDays: Set<Int>? = null)
 
 /** What each person has practiced, by study set. Days are epoch days, always passed in. */
 interface PracticeRepository : PersonHistory {
+    /** Signs a new device in as [personId], for the account [userId], and returns the device's id. */
+    fun addDevice(userId: String, personId: String): String
+    /** Null when there's no such device, or it has been signed out. After a merge it names the person who was kept. */
+    fun device(id: String): PracticeDevice?
+    fun removeDevice(id: String)
+    fun removeDevicesOf(userId: String)
+
     fun studiedThrough(personId: String, studySet: String): ChapterRef?
     fun setStudiedThrough(personId: String, studySet: String, through: ChapterRef)
 
@@ -74,9 +108,14 @@ interface PracticeRepository : PersonHistory {
     fun memory(personId: String, studySet: String): Map<String, MemoryState>
 
     fun dailySession(personId: String, studySet: String, day: Int): PracticeSession?
+    /** Forgets [day]'s review if it has questions and none has been answered. */
+    fun dropUnstartedReview(personId: String, studySet: String, day: Int)
     /** Null when there's no such session, or it's someone else's. */
     fun session(personId: String, sessionId: String): PracticeSession?
-    /** Saves [session] and returns it, unless that day already has a daily review: then that one is returned. */
+    /**
+     * Saves [session] and returns it, unless that day already has a daily review: then that one is returned.
+     * Practice on a chapter replaces any earlier one on that chapter that nobody answered.
+     */
     fun createSession(session: PracticeSession): PracticeSession
     /**
      * Records try number [attempt] (from 0) at question [index]. The first try updates the person's memory as of
@@ -91,7 +130,7 @@ interface PracticeRepository : PersonHistory {
         elapsedMs: Long,
         division: Division?,
         today: Int,
-    ): AnswerOutcome
+    ): AnswerResult
     /** The days with a finished daily review. */
     fun completedDays(personId: String, studySet: String): Set<Int>
 
@@ -136,6 +175,18 @@ class InMemoryPracticeRepository : PracticeRepository {
     private val sessions = linkedMapOf<String, PracticeSession>()
     private val runs = linkedMapOf<String, Pair<Owner, VerseRun>>()
     private val stats = mutableMapOf<StatsKey, QuestionTotals>()
+    private val devices = mutableMapOf<String, PracticeDevice>()
+
+    override fun addDevice(userId: String, personId: String): String = synchronized(lock) {
+        UUID.randomUUID().toString().also { devices[it] = PracticeDevice(userId, personId) }
+    }
+
+    override fun device(id: String): PracticeDevice? = synchronized(lock) { devices[id] }
+
+    override fun removeDevice(id: String): Unit = synchronized(lock) { devices.remove(id) }
+
+    override fun removeDevicesOf(userId: String): Unit =
+        synchronized(lock) { devices.values.removeIf { it.userId == userId } }
 
     private val PracticeSession.owner get() = Owner(personId, studySet)
 
@@ -154,12 +205,20 @@ class InMemoryPracticeRepository : PracticeRepository {
         sessions.values.firstOrNull { it.owner == Owner(personId, studySet) && it.day == day && it.chapter == null }
     }
 
+    override fun dropUnstartedReview(personId: String, studySet: String, day: Int): Unit = synchronized(lock) {
+        val review = dailySession(personId, studySet, day) ?: return
+        if (review.answers.isEmpty() && !review.completed) sessions.remove(review.id)
+    }
+
     override fun session(personId: String, sessionId: String): PracticeSession? =
         synchronized(lock) { sessions[sessionId]?.takeIf { it.personId == personId } }
 
     override fun createSession(session: PracticeSession): PracticeSession = synchronized(lock) {
         if (session.chapter == null) dailySession(session.personId, session.studySet, session.day)?.let { return it }
         settings.getOrPut(session.owner) { Settings() }
+        if (session.chapter != null) {
+            sessions.values.removeIf { it.owner == session.owner && it.chapter == session.chapter && it.answers.isEmpty() }
+        }
         sessions[session.id] = session
         session
     }
@@ -173,15 +232,15 @@ class InMemoryPracticeRepository : PracticeRepository {
         elapsedMs: Long,
         division: Division?,
         today: Int,
-    ): AnswerOutcome = synchronized(lock) {
-        val session = session(personId, sessionId) ?: return AnswerOutcome.OUT_OF_ORDER
-        val question = session.questions.getOrNull(index) ?: return AnswerOutcome.OUT_OF_ORDER
-        val tries = session.answers[index].orEmpty()
-        if (attempt < tries.size) return AnswerOutcome.ALREADY_RECORDED
-        if (attempt > tries.size) return AnswerOutcome.OUT_OF_ORDER
+    ): AnswerResult = synchronized(lock) {
+        val session = session(personId, sessionId) ?: return AnswerResult(AnswerOutcome.NO_SESSION)
+        fun daysOnceDone(done: Boolean) = if (done) completedDays(personId, session.studySet) else null
+        session.refusal(index, attempt, today)?.let { return AnswerResult(it, daysOnceDone(session.completed)) }
 
-        val answers = session.answers + (index to tries + correct)
-        sessions[sessionId] = session.copy(answers = answers, completed = answers.size == session.questions.size)
+        val question = session.questions[index]
+        val answers = session.answers + (index to session.answers[index].orEmpty() + correct)
+        val completed = answers.size == session.questions.size
+        sessions[sessionId] = session.copy(answers = answers, completed = completed)
         var firstEver = false
         if (attempt == 0) {
             val memory = memories.getOrPut(session.owner) { mutableMapOf() }
@@ -190,7 +249,7 @@ class InMemoryPracticeRepository : PracticeRepository {
             memory[question.itemKey] = before.afterAnswer(correct, today)
         }
         addToTotals(session.studySet, question.questionKey, division, correct, elapsedMs, firstEver)
-        AnswerOutcome.RECORDED
+        AnswerResult(AnswerOutcome.RECORDED, daysOnceDone(completed))
     }
 
     private fun addToTotals(studySet: String, key: String, division: Division?, correct: Boolean, ms: Long, first: Boolean) {
@@ -269,6 +328,7 @@ class InMemoryPracticeRepository : PracticeRepository {
             }
         }
         runs.replaceAll { _, (owner, run) -> (if (owner.personId == mergeId) owner.kept() else owner) to run }
+        devices.replaceAll { _, device -> if (device.personId == mergeId) device.copy(personId = keepId) else device }
         eraseWhere { it.personId == mergeId }
     }
 }

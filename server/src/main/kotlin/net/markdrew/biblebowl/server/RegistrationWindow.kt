@@ -1,6 +1,7 @@
 package net.markdrew.biblebowl.server
 
 import net.markdrew.biblebowl.api.SeasonDto
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -8,6 +9,9 @@ import java.time.format.DateTimeParseException
 
 /** The event's home time zone: registration dates are interpreted in Texas local time. */
 val TBB_ZONE: ZoneId = ZoneId.of("America/Chicago")
+
+/** The date in Texas now, whatever time zone this clock or the server is set to. */
+fun Clock.texasToday(): LocalDate = LocalDate.ofInstant(instant(), TBB_ZONE)
 
 /** Parses a strict ISO-8601 date ("2027-02-01"), or null if it doesn't parse. */
 fun parseIsoDateOrNull(iso: String): LocalDate? =

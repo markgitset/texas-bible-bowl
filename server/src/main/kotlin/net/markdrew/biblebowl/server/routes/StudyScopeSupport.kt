@@ -8,6 +8,7 @@ import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import net.markdrew.biblebowl.api.ApiError
+import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.api.StudyScopeParams
 import net.markdrew.biblebowl.model.ScopeResolution
 import net.markdrew.biblebowl.model.StandardStudySet
@@ -18,8 +19,10 @@ import net.markdrew.biblebowl.server.data.QuestionScope
 import net.markdrew.biblebowl.server.data.SeasonRepository
 
 /** The current season's study set, resolved strictly; [StandardStudySet.DEFAULT] when unresolvable. */
-fun SeasonRepository.currentStudySet(): StudySet =
-    StandardStudySet.bySlug(current().studySet) ?: StandardStudySet.DEFAULT
+fun SeasonRepository.currentStudySet(): StudySet = current().studySetOrDefault()
+
+/** This season's study set, on the same terms. */
+fun SeasonDto.studySetOrDefault(): StudySet = StandardStudySet.bySlug(studySet) ?: StandardStudySet.DEFAULT
 
 /**
  * Resolves this request's `set`/`book`/`chapter` (or `throughChapter`) parameters to a canonical
