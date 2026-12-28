@@ -20,14 +20,19 @@ import net.markdrew.biblebowl.web.screens.AdminUsersScreen
 import net.markdrew.biblebowl.web.screens.AuthScreen
 import net.markdrew.biblebowl.web.screens.ContributeScreen
 import net.markdrew.biblebowl.web.screens.DownloadsScreen
+import net.markdrew.biblebowl.web.screens.FindTheVerseScreen
 import net.markdrew.biblebowl.web.screens.GradingScreen
 import net.markdrew.biblebowl.web.screens.ModerateScreen
 import net.markdrew.biblebowl.web.screens.HeadingsScreen
 import net.markdrew.biblebowl.web.screens.IndexScreen
 import net.markdrew.biblebowl.web.screens.MyScoresScreen
+import net.markdrew.biblebowl.web.screens.PracticePeopleScreen
+import net.markdrew.biblebowl.web.screens.PracticeScreen
+import net.markdrew.biblebowl.web.screens.ProgressScreen
 import net.markdrew.biblebowl.web.screens.QuestionsScreen
 import net.markdrew.biblebowl.web.screens.QuizScreen
 import net.markdrew.biblebowl.web.screens.RegisterScreen
+import net.markdrew.biblebowl.web.screens.ReviewScreen
 import net.markdrew.biblebowl.web.screens.StandingsScreen
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.asList
@@ -61,7 +66,8 @@ object Shell {
         app = document.getElementById("app") as HTMLElement
         populateStudySections()
         Session.onChange = { render() }
-        Session.boot(scope)
+        // Practice waits for this rather than flashing "Not open yet" or a sign-in form first.
+        Session.boot(scope, onBooted = { if (isPracticeRoute(currentRoute())) render() })
         window.addEventListener("hashchange", { render() })
         // Static-site links leave by unloading the page, not by hashchange — same guard applies
         // (the browser shows its own generic leave prompt).
@@ -169,7 +175,7 @@ object Shell {
                 }
                 val top = topDestinationOf(route)
                 val quiz = QuizKind.fromRoute(route)
-                if (route != Routes.STUDY && (top != null || quiz != null || route.startsWith("study/"))) {
+                if (route != Routes.STUDY && (top != null || quiz != null || route.startsWith("study/") || isPracticeRoute(route))) {
                     child("li", "breadcrumb-item") {
                         child("a", text = "Study & Practice") { setAttribute("href", "#${Routes.STUDY}") }
                     }
@@ -177,6 +183,11 @@ object Shell {
                 if (top != null && top.route != route) {
                     child("li", "breadcrumb-item") {
                         child("a", text = top.label) { setAttribute("href", "#${top.route}") }
+                    }
+                }
+                if (isPracticeRoute(route) && route != Routes.PRACTICE) {
+                    child("li", "breadcrumb-item") {
+                        child("a", text = "Practice") { setAttribute("href", "#${Routes.PRACTICE}") }
                     }
                 }
                 // A quiz belongs to its study section: Home › Study & Practice › Verses › Quiz.
@@ -206,7 +217,8 @@ object Shell {
             } else {
                 val studyFamily =
                     dest == Routes.STUDY && (
-                        topDestinationOf(route) != null || QuizKind.fromRoute(route) != null || route == Routes.DOWNLOADS
+                        topDestinationOf(route) != null || QuizKind.fromRoute(route) != null || route == Routes.DOWNLOADS ||
+                            isPracticeRoute(route)
                     )
                 route == dest || route.startsWith("$dest/") || studyFamily
             }
@@ -220,7 +232,14 @@ object Shell {
         slot.clear()
         val user = Session.user
         slot.classList.toggle("dropdown", user != null)
-        if (user == null) {
+        val handedTo = PracticeDevice.person?.takeIf { PracticeDevice.isChildDevice }
+        if (handedTo != null) {
+            slot.child("a", "btn btn-outline-light btn-sm px-3") {
+                setAttribute("href", "#${Routes.PRACTICE}")
+                child("i", "bi bi-person-circle me-1")
+                append(handedTo.firstName)
+            }
+        } else if (user == null) {
             slot.child("a", "btn btn-outline-light btn-sm px-3", "Sign in") {
                 setAttribute("href", "#${Routes.SIGN_IN}")
             }
@@ -267,6 +286,11 @@ object Shell {
             Routes.STANDINGS -> feature(container, Session.gradingVisible) {
                 gatedEventWide(container, Permission.SCORE_VIEW_ALL) { StandingsScreen.render(container) }
             }
+            Routes.PRACTICE -> practice(container) { PracticeScreen.render(container) }
+            Routes.PRACTICE_PEOPLE -> practice(container) { PracticePeopleScreen.render(container) }
+            Routes.PRACTICE_REVIEW -> practice(container) { ReviewScreen.render(container, chapter = null) }
+            Routes.PRACTICE_PROGRESS -> practice(container) { ProgressScreen.render(container) }
+            Routes.PRACTICE_FIND_THE_VERSE -> practice(container) { FindTheVerseScreen.render(container) }
             Routes.QUESTIONS_NEW -> gated(container, Permission.QUESTION_SUBMIT) {
                 ContributeScreen.render(container)
             }
@@ -316,7 +340,12 @@ object Shell {
             else -> {
                 val section = StudySection.fromRoute(route)
                 val quiz = QuizKind.fromRoute(route)
+                val chapter = practiceChapterOf(route)
                 when {
+                    chapter != null -> practice(container) { ReviewScreen.render(container, chapter) }
+                    // Before the season arrives, its chapters aren't known yet.
+                    isPracticeRoute(route) && !Session.booted -> container.spinner()
+                    isPracticeRoute(route) -> window.location.replace("#${Routes.PRACTICE}")
                     section != null -> DownloadsScreen.render(container, section) // a study section's page
                     quiz != null -> QuizScreen.render(container, quiz, currentParams())
                     else -> window.location.replace("#${Routes.STUDY}") // unknown deep link → the overview
@@ -340,6 +369,17 @@ object Shell {
     private fun signedIn(container: HTMLElement, render: () -> Unit) {
         if (Session.user != null) render() else AuthScreen.render(container, gate = true)
     }
+
+    /** Practice: open this season, and for a signed-in account or a device handed to one person. */
+    private fun practice(container: HTMLElement, render: () -> Unit) {
+        if (!Session.booted) return container.spinner()
+        feature(container, Session.practiceOpen) {
+            if (PracticeDevice.isChildDevice) render() else signedIn(container, render)
+        }
+    }
+
+    /** Draws the current page again, for a screen that found the session has changed under it. */
+    fun redraw() = render()
 
     /**
      * Renders [render] only while [visible] — a season feature toggle (or the admin preview

@@ -1,6 +1,7 @@
 package net.markdrew.biblebowl.web
 
 import net.markdrew.biblebowl.api.Permission
+import net.markdrew.biblebowl.api.PracticeAccess
 import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.api.UserDto
 import net.markdrew.biblebowl.api.hasEventWidePermission
@@ -31,6 +32,9 @@ fun buildNavMenu(user: UserDto, season: SeasonDto): NavMenu {
     val gradingVisible = season.gradingEnabled || adminPreview
 
     val personal = buildList {
+        if (season.practiceAccess == PracticeAccess.ON || adminPreview) {
+            add(NavItem("Practice", Routes.PRACTICE, badge = season.practiceAccess != PracticeAccess.ON))
+        }
         add(NavItem("Account", Routes.ACCOUNT))
         if (gradingVisible) add(NavItem("My Scores", Routes.MY_SCORES, badge = !season.gradingEnabled))
     }

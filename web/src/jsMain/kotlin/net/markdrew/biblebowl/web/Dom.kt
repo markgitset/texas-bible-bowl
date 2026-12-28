@@ -1,12 +1,16 @@
 package net.markdrew.biblebowl.web
 
 import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import net.markdrew.biblebowl.client.ApiException
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLSelectElement
+import org.w3c.dom.events.Event
 
 /**
  * Tiny DOM builder: creates a [tag] element, applies [classes] and [text], runs [init] on it
@@ -41,6 +45,18 @@ fun Element.spinner() {
             setAttribute("role", "status")
             setAttribute("aria-label", "Loading")
         }
+    }
+}
+
+/** Waits [ms], or until the browser says that it is back online. */
+suspend fun waitForConnection(ms: Long) {
+    val online = CompletableDeferred<Unit>()
+    val listener: (Event) -> Unit = { online.complete(Unit) }
+    window.addEventListener("online", listener)
+    try {
+        withTimeoutOrNull(ms) { online.await() }
+    } finally {
+        window.removeEventListener("online", listener)
     }
 }
 
