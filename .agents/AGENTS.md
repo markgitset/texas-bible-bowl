@@ -329,6 +329,8 @@ This renders the real pipeline without hitting Crossway.
   quizzes' `PlaceQuestion.repeatNote`, shown before moving on). Never drop repeats or short items to
   dodge ambiguity. Covers the headings/verses quizzes, R4/R5 practice tests, heading flashcards,
   the headings exports and the verse decks; the community bank (`BankQuestion`) is outside it.
+  A heading that runs into another chapter: flash cards (`headingCardBack`) name every chapter it covers, but tests,
+  quizzes and practice count only the first chapter of each place as right (Mark, 2026-12-26).
   **Exception:** Find the Verse (the R1 practice test and in practice) leaves out any quotation whose wording appears
   more than once in the set, even inside a longer verse (`uniqueQuotations`) — Mark, 2026-12-24.
 - **Account deletion** (`POST /auth/delete-account`, password-confirmed; Google Play requires it
