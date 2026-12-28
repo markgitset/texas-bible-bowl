@@ -32,7 +32,7 @@ data class PracticeContent internal constructor(
     }
 
     /** True if this [PracticeContent] covers the whole [StudySet] */
-    val allChapters: Boolean = coveredChapters == studyData.chapterRange
+    val allChapters: Boolean = coveredChapters == studyData.chapterRefs
 
     /** Character offset range over [StudyData.text] spanning every covered chapter */
     val coveredOffsets: IntRange = with(studyData.chapterIndex) {
