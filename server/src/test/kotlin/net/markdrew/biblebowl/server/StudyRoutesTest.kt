@@ -327,6 +327,48 @@ class StudyRoutesTest {
     }
 
     @Test
+    fun headingCardsNameEveryChapterButOnlyTheFirstIsTheRightAnswer() = testApplication {
+        val line = "_______________________________________________________"
+        val texts = mapOf(
+            "44001001-44001999" to "$line\nA Long Speech\n\n  [1] He began to speak.",
+            "44002001-44002999" to "  [1] He was still speaking.\n\n$line\nA Short Trip\n\n  [2] They sailed.",
+            "44003001-44003999" to "  [1] They landed.\n\n$line\nA Long Speech\n\n  [2] He spoke again.",
+            "44004001-44004999" to "$line\nA Quiet Night\n\n  [1] They slept.\n\n$line\nA Quiet Night\n\n  [2] They slept again.",
+        )
+        val service = StudyDataService(
+            esv = EsvPassageService(mockEsvClient(texts), InMemoryEsvCache(), "test-esv-token", "https://fake.esv"),
+            studySet = StudySet("Acts 1-4", "acts-test", Book.ACT.chapterRange(1, 4)),
+        )
+        application {
+            module(
+                InMemoryUserRepository(), InMemoryQuestionRepository(),
+                JwtService(secret = "test-secret"), esv = null, study = StudyDataRegistry.fixed(service),
+            )
+        }
+        val api = createClient { }
+
+        val cards = listOf(
+            "A Long Speech" to "Chapters 1–2 · Chapter 3",
+            "A Short Trip" to "Chapters 2–3",
+            "A Quiet Night" to "Chapter 4",
+        )
+        assertEquals(
+            listOf("Front,Back") + cards.map { (front, back) -> "$front,$back" },
+            api.get("/generate/space-questions.csv?source=headings").bodyAsText().trim().lines(),
+        )
+        assertEquals(
+            cards.map { (front, back) -> "$front\t$back" },
+            api.get("/generate/quizlet-questions.txt?source=headings").bodyAsText().trim().lines(),
+        )
+        val printed = api.get("/generate/heading-flashcards.pdf?format=typ").bodyAsText()
+        cards.forEach { (_, back) -> assertTrue(back in printed, "$back isn't on a printed card:\n$printed") }
+
+        // Kahoot is a test: the first chapter is the right answer, with no ranges among the choices.
+        val sheet = readZipEntry(api.get("/generate/kahoot-questions.xlsx?source=headings").bodyAsBytes(), "xl/worksheets/sheet1.xml")
+        assertTrue("Chapters" !in sheet, sheet)
+    }
+
+    @Test
     fun versesEndpointReturns503WithoutStudyService() = testApplication {
         application {
             module(

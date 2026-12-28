@@ -25,6 +25,7 @@ import net.markdrew.biblebowl.api.PdfFileNames
 import net.markdrew.biblebowl.api.Permission
 import net.markdrew.biblebowl.api.QuestionDto
 import net.markdrew.biblebowl.api.QuestionStatus
+import net.markdrew.biblebowl.model.Heading
 import net.markdrew.biblebowl.model.Round
 import net.markdrew.biblebowl.generate.practice.PracticeTest
 import net.markdrew.biblebowl.generate.practice.eventsTypst
@@ -509,12 +510,12 @@ fun Route.generateRoutes(
                         // a multi-book set whether it was spelled cumulatively or as an explicit range.
                         val all = svc.studyData().headings
                         val byTitle = all.groupBy { it.title }
-                        // One card per title: a heading that recurs names every chapter it begins in.
+                        // One card per title: a heading that recurs names the chapters of every place.
                         val cards = all.filter { scope.covers(it.chapterRange.start) }.distinctBy { it.title }.map { h ->
                             val twins = byTitle.getValue(h.title)
                             Flashcard(
                                 front = h.title,
-                                back = twins.joinToString(" · ") { chapterLabel(scope.set, it.chapterRange.start) },
+                                back = headingCardBack(scope.set, twins),
                                 note = twins.joinToString(" · ") { it.verseRange.format(NO_BOOK_FORMAT) },
                                 footer = "${h.index} of ${h.maxIndex}",
                             )
@@ -609,6 +610,21 @@ internal fun VerseRange.headingReference(): String = when {
 /** "Chapter 14" for a single-book set, "Num 14" for a multi-book set (a bare number is ambiguous). */
 private fun chapterLabel(set: StudySet, ref: ChapterRef): String =
     if (set.isSingleBook) "Chapter ${ref.chapter}" else ref.format(BRIEF_BOOK_FORMAT)
+
+/**
+ * A heading card's back: every chapter each of [places] covers, not only the one it begins in, as in
+ * "Chapters 21–22 · Chapter 26". Cards are for learning; tests and quizzes count only the first
+ * chapter of each place as right.
+ */
+private fun headingCardBack(set: StudySet, places: List<Heading>): String =
+    places.map { it.chapterRange }.distinct().joinToString(" · ") { range ->
+        val last = range.endInclusive.chapter
+        when {
+            range.start == range.endInclusive -> chapterLabel(set, range.start)
+            set.isSingleBook -> "Chapters ${range.start.chapter}–$last"
+            else -> "${chapterLabel(set, range.start)}–$last"
+        }
+    }
 
 /**
  * Chapter heading title(s) for each of [questions]' verse references, for the question-bank practice
@@ -780,14 +796,13 @@ private suspend fun io.ktor.server.routing.RoutingContext.respondExport(
     // Advertised under `chapter`, the key this route reads (see above).
     call.advertiseCanonicalScope(scope)
     val baseName = PdfFileNames.withSet(scope.set.simpleName, PdfFileNames.headingsExport(scope.chapterSuffix()))
-    // One row per title: a heading that recurs (anywhere in the set) is one question, and every chapter
-    // it begins in is right.
-    val twinChapters: Map<String, List<ChapterRef>> = allHeadings.groupBy({ it.title }, { it.chapterRange.start })
+    // One row per title: a heading that recurs (anywhere in the set) is one card or question.
+    val byTitle: Map<String, List<Heading>> = allHeadings.groupBy { it.title }
     val asked = headings.distinctBy { it.title }
     when (format) {
         ExportFormat.SPACE_CSV, ExportFormat.QUIZLET_TXT -> respondCardFile(
             format,
-            asked.map { h -> h.title to twinChapters.getValue(h.title).joinToString(" · ") { chapterLabel(scope.set, it) } },
+            asked.map { h -> h.title to headingCardBack(scope.set, byTitle.getValue(h.title)) },
             baseName,
         )
         ExportFormat.KAHOOT_XLSX -> {
@@ -797,7 +812,7 @@ private suspend fun io.ktor.server.routing.RoutingContext.respondExport(
                 // Seeded per row so the same export is reproducible; distractors never leak
                 // chapters beyond the requested scope, nor name another chapter the title begins in.
                 val random = Random(i * 31 + own.chapter)
-                val distractors = (chaptersInScope - twinChapters.getValue(h.title).toSet()).shuffled(random).take(3)
+                val distractors = (chaptersInScope - byTitle.getValue(h.title).map { it.chapterRange.start }.toSet()).shuffled(random).take(3)
                 val answers = (distractors + own).sorted().map { chapterLabel(scope.set, it) }
                 KahootQuestion(
                     // Just the heading, like every other headings drill: the chapter choices say what's asked.
