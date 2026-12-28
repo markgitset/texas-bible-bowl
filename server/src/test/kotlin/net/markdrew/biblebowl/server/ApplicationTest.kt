@@ -21,6 +21,7 @@ import net.markdrew.biblebowl.api.ContactPreference
 import net.markdrew.biblebowl.api.EventSiteDto
 import net.markdrew.biblebowl.api.ModerateQuestionRequest
 import net.markdrew.biblebowl.api.Permission
+import net.markdrew.biblebowl.api.PracticeAccess
 import net.markdrew.biblebowl.api.QuestionDto
 import net.markdrew.biblebowl.api.QuestionStatus
 import net.markdrew.biblebowl.api.RegisterRequest
@@ -37,6 +38,10 @@ import net.markdrew.biblebowl.server.data.InMemoryUserRepository
 import net.markdrew.biblebowl.server.security.JwtService
 import net.markdrew.biblebowl.server.security.Passwords
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
 import kotlin.test.Test
@@ -297,7 +302,7 @@ class ApplicationTest {
         )
         val updated = season.copy(
             eventScripture = "Luke", studySet = "luke", bookCode = "LUK", chapterCount = 24,
-            eventTheme = "Certainty", registrationEnabled = true,
+            eventTheme = "Certainty", registrationEnabled = true, practiceAccess = PracticeAccess.BY_LINK,
         )
         val put = api.put("/seasons/current") {
             header(HttpHeaders.Authorization, "Bearer ${admin.token}")
@@ -310,7 +315,18 @@ class ApplicationTest {
         // The feature toggles ride along on the season; both default off (deploy-dark) until flipped.
         assertEquals(true, after.registrationEnabled)
         assertEquals(false, after.gradingEnabled)
+        assertEquals(PracticeAccess.OFF, season.practiceAccess)
+        assertEquals(PracticeAccess.BY_LINK, after.practiceAccess)
         assertTrue(api.get("/health").bodyAsText().contains("Luke"))
+
+        // An app from before practice existed doesn't send its setting; saving a fee there mustn't turn practice off.
+        suspend fun save(season: JsonObject) = api.put("/seasons/current") {
+            header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+            setBody(season)
+        }.let { json.decodeFromString<SeasonDto>(api.get("/seasons/current").bodyAsText()).practiceAccess }
+        val sent = json.encodeToJsonElement(updated).jsonObject
+        assertEquals(PracticeAccess.BY_LINK, save(JsonObject(sent - "practiceAccess")))
+        assertEquals(PracticeAccess.OFF, save(JsonObject(sent + ("practiceAccess" to JsonPrimitive("OFF")))))
 
         // Nonsense payloads are rejected.
         val bad = api.put("/seasons/current") {

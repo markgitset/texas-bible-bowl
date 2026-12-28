@@ -33,6 +33,7 @@ import net.markdrew.biblebowl.api.RoleGrant
 import net.markdrew.biblebowl.server.data.CongregationRepository
 import net.markdrew.biblebowl.server.data.DatabaseFactory
 import net.markdrew.biblebowl.server.data.InMemoryCongregationRepository
+import net.markdrew.biblebowl.server.data.InMemoryPracticeRepository
 import net.markdrew.biblebowl.server.data.InMemoryQuestionRepository
 import net.markdrew.biblebowl.server.data.InMemoryRegistrationRepository
 import net.markdrew.biblebowl.server.data.HousingRepository
@@ -57,6 +58,7 @@ import net.markdrew.biblebowl.server.data.PostgresSeasonRepository
 import net.markdrew.biblebowl.server.data.PasswordResetRepository
 import net.markdrew.biblebowl.server.data.PostgresPasswordResetRepository
 import net.markdrew.biblebowl.server.data.PostgresTesterIdRepository
+import net.markdrew.biblebowl.server.data.PostgresPracticeRepository
 import net.markdrew.biblebowl.server.data.PostgresUserRepository
 import net.markdrew.biblebowl.server.data.QuestionRepository
 import net.markdrew.biblebowl.server.data.RegistrationRepository
@@ -105,7 +107,9 @@ fun main() {
     val questions = db?.let(::PostgresQuestionRepository) ?: InMemoryQuestionRepository()
     val seasons = db?.let(::PostgresSeasonRepository) ?: InMemorySeasonRepository()
     val congregations = db?.let(::PostgresCongregationRepository) ?: InMemoryCongregationRepository()
-    val registrations = db?.let(::PostgresRegistrationRepository) ?: InMemoryRegistrationRepository(congregations)
+    val practice = db?.let(::PostgresPracticeRepository) ?: InMemoryPracticeRepository()
+    val registrations = db?.let { PostgresRegistrationRepository(it, history = practice) }
+        ?: InMemoryRegistrationRepository(congregations, history = practice)
     val scores = db?.let(::PostgresScoreRepository) ?: InMemoryScoreRepository()
     val housing = db?.let(::PostgresHousingRepository) ?: InMemoryHousingRepository()
     val tribes = db?.let(::PostgresTribeRepository) ?: InMemoryTribeRepository()

@@ -26,6 +26,9 @@ object UsersTable : Table("users") {
     // Non-null = a deleted account's tombstone (see UserRepository.deleteAccount): scrubbed of
     // everything personal and invisible to lookups, kept only so NOT NULL keys elsewhere hold.
     val deletedAtEpochMs = long("deleted_at_epoch_ms").nullable()
+    // The PIN for switching who is practicing, and wrong tries in a row (see PracticePins).
+    val practicePinHash = varchar("practice_pin_hash", 512).nullable()
+    val practicePinFailures = integer("practice_pin_failures").default(0)
     override val primaryKey = PrimaryKey(id)
 }
 
