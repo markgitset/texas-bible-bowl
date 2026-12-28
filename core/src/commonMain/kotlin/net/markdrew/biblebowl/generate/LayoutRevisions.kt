@@ -58,9 +58,9 @@ object LayoutRevisions {
      * 1 = Markdown rich text with the unique word underlined, which only the unique-word deck was
      * salted for at the time — the heading deck served the pre-Markdown rendering until 2 retired
      * it; 3 = the corner revision mark; 4 = a heading title that recurs is one card naming every
-     * chapter it begins in.
+     * chapter it begins in; 5 = a heading card names every chapter the heading covers.
      */
-    const val FLASHCARDS = 4
+    const val FLASHCARDS = 5
 
     /**
      * `studyGuideTypst`, for both the student and answer copies. 1 = the embedded-font fix;
@@ -80,25 +80,29 @@ object LayoutRevisions {
      * 2 = the answer-column header repeats on the second page, the sheet title shows its "#" before
      * the seed like the key does, and the clue size grows to fill the sheet's two sides; 3 = a clue that
      * recurs is asked once and the key names every verse it occurs in; 4 = a clue whose wording is
-     * anywhere else in the study set is never asked, so every clue has one verse.
+     * anywhere else in the study set is never asked, so every clue has one verse; 5 = a test of the
+     * whole study set drops the "(ONLY <chapters>)" note from its instructions.
      */
-    const val FIND_THE_VERSE = 4
+    const val FIND_THE_VERSE = 5
 
     /**
      * `quotesTypst` — the R4 text-generated practice test. 1 = the corner revision mark; 2 = two-page
      * fit search with unbreakable questions (choices tight under their question) and chapter headings
      * in the answer key; 3 = repeated quotations are asked once (no longer dropped) and the key names
-     * every place.
+     * every place; 5 = a test of a later span of chapters no longer asks quotations from the chapters
+     * before it; 6 = a test of the whole study set drops the "(ONLY <chapters>)" note from its
+     * instructions (4 was never used).
      */
-    const val QUOTES = 3
+    const val QUOTES = 6
 
     /**
      * `eventsTypst` — the R5 text-generated practice test. 1 = the corner revision mark; 2 = two-page
      * fit search with unbreakable questions (choices tight under their question); the key keeps the
      * classic letter + chapter format; 3 = a repeated heading is asked once and the key names every
-     * chapter it begins (twins anywhere in the set, not just the covered chapters).
+     * chapter it begins (twins anywhere in the set, not just the covered chapters); 4 = a test of the
+     * whole study set drops the "(ONLY <chapters>)" note from its instructions.
      */
-    const val EVENTS = 3
+    const val EVENTS = 4
 
     /** `nametagsTypst` — the event nametag sheets. 1 = the corner revision mark. */
     const val NAMETAGS = 1
