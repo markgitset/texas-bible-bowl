@@ -206,4 +206,29 @@ class PracticeGeneratorsTest {
             if (right.isEmpty()) assertEquals(mc.noneIndex, mc.correctChoice) else assertEquals(mc.choices.indexOf(right.single()), mc.correctChoice)
         }
     }
+
+    /** A test of [round] over [studyData]'s first [chapterCount] chapters, listed one by one as the server does. */
+    private fun throughChapter(round: Round, studyData: StudyData, chapterCount: Int) =
+        PracticeTest(round, studyData.practice(studyData.chapterRefs.take(chapterCount)), numQuestions = 50, randomSeed = 5)
+
+    @Test
+    fun findTheVerseNamesItsChaptersOnlyWhenItLeavesSomeOut() {
+        val studyData = genesisChapters(chapterCount = 5)
+        assertFalse(findTheVerseTypst(throughChapter(Round.FIND_THE_VERSE, studyData, 5)).contains("ONLY"))
+        assertTrue(findTheVerseTypst(throughChapter(Round.FIND_THE_VERSE, studyData, 4)).contains("(ONLY Genesis 1-4)"))
+    }
+
+    @Test
+    fun quotesNameTheirChaptersOnlyWhenTheyLeaveSomeOut() {
+        val studyData = genesisChapters(chapterCount = 5)
+        assertFalse(quotesTypst(throughChapter(Round.QUOTES, studyData, 5))!!.contains("ONLY"))
+        assertTrue(quotesTypst(throughChapter(Round.QUOTES, studyData, 4))!!.contains("(ONLY Genesis 1-4)"))
+    }
+
+    @Test
+    fun eventsNameTheirChaptersOnlyWhenTheyLeaveSomeOut() {
+        val studyData = genesisChapters(chapterCount = 5)
+        assertFalse(eventsTypst(throughChapter(Round.EVENTS, studyData, 5))!!.contains("ONLY"))
+        assertTrue(eventsTypst(throughChapter(Round.EVENTS, studyData, 4))!!.contains("(ONLY Genesis 1-4)"))
+    }
 }
