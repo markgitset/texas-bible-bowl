@@ -151,7 +151,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         if (!::stage.isInitialized) build()
         view = new
         new.remainingMs?.let { music.clock(it, new.settings.seconds) }
-        music.play(gameTune(new.phase, winnersShown = new.awards != null), new.podium.size)
+        music.play(gameTune(new.phase, new.awards != null, new.podium.size), new.podium.size)
         val key = listOf(new.phase, new.asking, new.podium.size, new.awards != null)
         val names = listOf(new.top, new.podium, new.awards)
         if (key != sceneKey || names != namesKey) {
@@ -463,8 +463,10 @@ private class BigScreen(private val container: HTMLElement, private val code: St
 
     private fun drawControls() {
         val main = mainAction()
+        // Not in the lobby, where a button drawn again as people join would lose a press.
+        val players = view.players.size.takeIf { view.phase != GamePhase.LOBBY }
         val now = listOf(
-            sceneKey, main?.label, view.locked, view.held, view.settings.auto, view.players.size, document.asDynamic().fullscreenElement != null,
+            sceneKey, main?.label, view.locked, view.held, view.settings.auto, players, document.asDynamic().fullscreenElement != null,
             music.isMuted,
         )
         // Left alone when nothing about them changed, so that they keep the keyboard.

@@ -8,10 +8,12 @@ import net.markdrew.biblebowl.client.thinkingSpeed
 import org.w3c.dom.HTMLAudioElement
 import org.w3c.dom.events.Event
 
+private val TOUCHES = listOf("click", "touchend", "keydown")
 private const val MUTED_KEY = "tbb.gameMusicMuted"
 private const val VOLUME = 0.6
 private const val TICK_MS = 50
-private const val FADE_STEP = 0.1
+private const val FADE_TICKS = 6
+private const val OVERDUE_MS = 4_000 // later than any answer the server still takes
 
 /**
  * The big screen's music, from audio/<tune>.mp3 (audio/README.md says where each came from). A game goes on without it
@@ -19,23 +21,38 @@ private const val FADE_STEP = 0.1
  */
 class GameMusic {
     private val players = mutableMapOf<GameTune, HTMLAudioElement>()
+    /** How far each tune has faded, counted here because an iPad ignores a player's volume. */
+    private val faded = mutableMapOf<GameTune, Int>()
+    private val unlocked = mutableSetOf<GameTune>()
     private var tune: GameTune? = null
     private var placesShown = 0
     private var hasBegun = false
     private var clockEnds = 0.0
     private var clockSeconds = 1
 
-    var isMuted = localStorage.getItem(MUTED_KEY) != null
+    var isMuted = runCatching { localStorage.getItem(MUTED_KEY) }.getOrNull() != null
         private set
 
     private val ticking = window.setInterval({ tick() }, TICK_MS)
 
-    /** A browser may refuse to play anything until the page has been touched, as when it has just been loaded again. */
-    private val onTouch: (Event) -> Unit = { tune?.takeIf { it.loops }?.let { resume(it) } }
+    /**
+     * A browser may refuse to play anything until the page has been touched, as when it has just been loaded again.
+     * Safari asks for a touch for each player, so the first one starts and stops them all, silently.
+     */
+    private val onTouch: (Event) -> Unit = {
+        for ((each, player) in players) {
+            if (each in unlocked || !player.paused) continue
+            unlocked += each
+            player.muted = true
+            start(player)
+            player.pause()
+            player.muted = isMuted
+        }
+        tune?.takeIf { it.loops }?.let { resume(it) }
+    }
 
     init {
-        document.addEventListener("click", onTouch)
-        document.addEventListener("keydown", onTouch)
+        TOUCHES.forEach { document.addEventListener(it, onTouch, true) }
         GameTune.entries.forEach { playerOf(it) } // fetched now, to be there when their moment comes
     }
 
@@ -43,14 +60,15 @@ class GameMusic {
     fun play(new: GameTune?, places: Int) {
         val isFirst = !hasBegun
         hasBegun = true
-        if (new == tune && (new != GameTune.DRUMROLL || places == placesShown)) return
+        if (new == tune && (new != GameTune.DRUMROLL || places <= placesShown)) return
         tune = new
         placesShown = places
         // A page loaded again when the winners are already up has nothing to announce.
-        if (new == null || (isFirst && !new.loops)) return
+        if (new == null || (isFirst && new == GameTune.FANFARE)) return
         val player = playerOf(new)
         player.currentTime = 0.0
         player.volume = VOLUME
+        faded.remove(new)
         player.playbackRate = 1.0
         resume(new)
     }
@@ -63,14 +81,13 @@ class GameMusic {
 
     fun mute(muted: Boolean) {
         isMuted = muted
-        if (muted) localStorage.setItem(MUTED_KEY, "yes") else localStorage.removeItem(MUTED_KEY)
         players.values.forEach { it.muted = muted }
+        runCatching { if (muted) localStorage.setItem(MUTED_KEY, "yes") else localStorage.removeItem(MUTED_KEY) }
     }
 
     fun close() {
         window.clearInterval(ticking)
-        document.removeEventListener("click", onTouch)
-        document.removeEventListener("keydown", onTouch)
+        TOUCHES.forEach { document.removeEventListener(it, onTouch, true) }
         players.values.forEach { it.pause() }
     }
 
@@ -85,16 +102,25 @@ class GameMusic {
 
     private fun resume(tune: GameTune) {
         val player = players[tune] ?: return
-        if (player.paused && !player.ended) player.play().asDynamic().catch { _: dynamic -> }
+        if (player.paused) start(player)
+    }
+
+    private fun start(player: HTMLAudioElement) {
+        player.play().asDynamic().catch { _: dynamic -> }
     }
 
     private fun tick() {
+        val remainingMs = clockEnds - nowMs()
+        // The connection is gone, or the answer would be up by now.
+        if (tune == GameTune.THINKING && remainingMs < -OVERDUE_MS) tune = null
         for ((each, player) in players) {
             if (each == tune || player.paused) continue
-            if (player.volume > FADE_STEP) player.volume -= FADE_STEP else player.pause()
+            val ticks = (faded[each] ?: 0) + 1
+            faded[each] = ticks
+            if (ticks < FADE_TICKS) player.volume = VOLUME * (FADE_TICKS - ticks) / FADE_TICKS else player.pause()
         }
         if (tune == GameTune.THINKING) {
-            players[GameTune.THINKING]?.playbackRate = thinkingSpeed((clockEnds - nowMs()).toLong(), clockSeconds)
+            players[GameTune.THINKING]?.playbackRate = thinkingSpeed(remainingMs.toLong(), clockSeconds)
         }
     }
 }

@@ -10,21 +10,31 @@ class GameTuneTest {
 
     @Test
     fun theLobbyAndTheClockHaveTheirOwnTunes() {
-        assertEquals(GameTune.LOBBY, gameTune(GamePhase.LOBBY, winnersShown = false))
-        assertEquals(GameTune.THINKING, gameTune(GamePhase.ANSWERING, winnersShown = false))
+        assertEquals(GameTune.LOBBY, gameTune(GamePhase.LOBBY, winnersShown = false, places = 0))
+        assertEquals(GameTune.THINKING, gameTune(GamePhase.ANSWERING, winnersShown = false, places = 0))
     }
 
     @Test
     fun itIsQuietWhileSomeoneReadsOrTalks() {
         for (phase in listOf(GamePhase.SETUP, GamePhase.READING, GamePhase.ANSWER, GamePhase.INTERRUPTED)) {
-            assertNull(gameTune(phase, winnersShown = false), "$phase")
+            assertNull(gameTune(phase, winnersShown = false, places = 0), "$phase")
         }
     }
 
     @Test
     fun theDrumsRollUntilTheWinnersAreShown() {
-        assertEquals(GameTune.DRUMROLL, gameTune(GamePhase.PODIUM, winnersShown = false))
-        assertEquals(GameTune.FANFARE, gameTune(GamePhase.PODIUM, winnersShown = true))
+        assertEquals(GameTune.DRUMROLL, gameTune(GamePhase.PODIUM, winnersShown = false, places = 0))
+        assertEquals(GameTune.FANFARE, gameTune(GamePhase.PODIUM, winnersShown = true, places = 3))
+    }
+
+    @Test
+    fun nobodyOnThePodiumMeansNoFanfare() {
+        assertNull(gameTune(GamePhase.PODIUM, winnersShown = true, places = 0))
+    }
+
+    @Test
+    fun theThinkingTuneQuickensInAFewSteps() {
+        assertEquals(7, (0L..20_000L step 50).map { thinkingSpeed(it, 20) }.distinct().size)
     }
 
     @Test
