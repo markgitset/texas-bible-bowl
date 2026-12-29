@@ -169,7 +169,7 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
         today: Int,
         countInTotals: Boolean,
     ): Boolean = transaction(db) {
-        if (!lockPerson(personId)) return@transaction false
+        if (!lockPlayer(personId)) return@transaction false
         ensureSettings(personId, studySet)
         val firstEver = remember(personId, studySet, line.itemKey, line.correct, today)
         if (countInTotals) addToTotals(studySet, line.questionKey, division, line.correct, line.elapsedMs, firstEver)
@@ -180,17 +180,25 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
         GameSharesTable.selectAll().where { GameSharesTable.personId eq personId }.singleOrNull()?.get(GameSharesTable.share)
     }
 
-    override fun setExpectedShare(personId: String, share: Int): Boolean = transaction(db) {
-        if (!lockPerson(personId)) return@transaction false
+    override fun moveExpectedShare(personId: String, from: Int?, to: Int): Boolean = transaction(db) {
+        if (!lockPlayer(personId) || expectedShare(personId) != from) return@transaction false
+        putShare(personId, to)
+        true
+    }
+
+    private fun putShare(personId: String, share: Int) {
         GameSharesTable.upsert {
             it[GameSharesTable.personId] = personId
             it[GameSharesTable.share] = share
         }
-        true
     }
 
-    /** False when there's no such person any more. */
-    private fun lockPerson(personId: String): Boolean = lockPeople(personId) == 1
+    /**
+     * False when no account has this person any more. A game goes on with someone who was in it when their account was
+     * deleted, and by then their practice has been erased.
+     */
+    private fun lockPlayer(personId: String): Boolean = lockPeople(personId) == 1 &&
+        PeopleTable.select(PeopleTable.id).where { (PeopleTable.id eq personId) and PeopleTable.managedByUserId.isNotNull() }.any()
 
     /** Updates what the person knows of [key]. True when they had never answered it before. */
     private fun remember(person: String, set: String, key: String, correct: Boolean, today: Int): Boolean {
@@ -350,7 +358,7 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
     override fun merge(keepId: String, mergeId: String): Unit = transaction(db) {
         lockPeople(keepId, mergeId)
         PracticeDevicesTable.update({ PracticeDevicesTable.personId eq mergeId }) { it[personId] = keepId }
-        expectedShare(mergeId)?.let { if (expectedShare(keepId) == null) setExpectedShare(keepId, it) }
+        expectedShare(mergeId)?.let { if (expectedShare(keepId) == null) putShare(keepId, it) }
         GameSharesTable.deleteWhere { personId eq mergeId }
         for (set in studySetsOf(mergeId)) {
             mergeSettings(keepId, mergeId, set)

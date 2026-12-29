@@ -51,14 +51,16 @@ class LiveGames(
     private val log = LoggerFactory.getLogger(LiveGames::class.java)
     private val watches = mutableMapOf<String, Watch>()
 
-    /** What a screen should show: the latest look, or nothing more once the game is over. */
-    private class Shown(val look: Look?, val isOver: Boolean = false)
+    /** What a screen should show: the latest look, from this server's [reading]th, or nothing more once the game is over. */
+    private class Shown(val look: Look?, val reading: Int, val isOver: Boolean = false)
 
     /** This server's screens on one game. Guarded by [watches]. */
     private class Watch {
         /** By screen, how many times it is open: a page opened again can arrive before the old one is known to be gone. */
         val screens = mutableMapOf<String, Int>()
-        val shown = MutableStateFlow(Shown(null))
+        val shown = MutableStateFlow(Shown(null, reading = 0))
+        /** How many times this server has begun to read the game. */
+        var readings = 0
         /** Asks for a look now instead of at the next pulse. */
         val nudge = Channel<Unit>(Channel.CONFLATED)
         lateinit var job: Job
@@ -66,14 +68,16 @@ class LiveGames(
 
     /**
      * The game as it changes, for as long as it is collected, which is how long [screen] counts as connected. A slow
-     * screen misses the looks in between and gets the latest. Ends when the game is over.
+     * screen misses the looks in between and gets the latest. Every look was read after this was called, so a player who
+     * joined through another server a moment ago is in it. Ends when the game is over.
      */
     fun watch(code: String, screen: String): Flow<Look> = flow {
-        val watch = enter(code, screen)
+        val (watch, before) = enter(code, screen)
+        var last: Look? = null
         try {
             emitAll(
                 watch.shown.transformWhile { shown ->
-                    shown.look?.let { emit(it) }
+                    if (shown.reading > before) shown.look?.takeIf { it !== last }?.let { last = it; emit(it) }
                     !shown.isOver
                 },
             )
@@ -82,12 +86,14 @@ class LiveGames(
         }
     }
 
-    private fun enter(code: String, screen: String): Watch = synchronized(watches) {
+    /** Also returns how many readings had begun by then. */
+    private fun enter(code: String, screen: String): Pair<Watch, Int> = synchronized(watches) {
         val existing = watches[code]
         val watch = existing ?: Watch().also { watches[code] = it }
         watch.screens.merge(screen, 1, Int::plus)
+        val before = watch.readings
         if (existing == null) watch.job = scope.launch { run(code, watch) } else watch.nudge.trySend(Unit)
-        watch
+        watch to before
     }
 
     private fun leave(code: String, watch: Watch, screen: String): Unit = synchronized(watches) {
@@ -102,9 +108,9 @@ class LiveGames(
         val reader = Reader(code)
         while (true) {
             try {
-                val look = reader.look(synchronized(watches) { watch.screens.keys.toSet() })
-                if (look == null) break
-                if (look !== watch.shown.value.look) watch.shown.value = Shown(look)
+                val (screens, reading) = synchronized(watches) { watch.screens.keys.toSet() to ++watch.readings }
+                val look = reader.look(screens) ?: break
+                watch.shown.value = Shown(look, reading)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -114,7 +120,7 @@ class LiveGames(
             withTimeoutOrNull(reader.untilNext()) { watch.nudge.receive() }
         }
         synchronized(watches) { watches.remove(code, watch) }
-        watch.shown.value = Shown(look = null, isOver = true)
+        watch.shown.value = Shown(look = null, watch.readings, isOver = true)
     }
 
     /** Follows one game, reading it whole only when something about it has moved. */

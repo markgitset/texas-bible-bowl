@@ -71,6 +71,7 @@ import net.markdrew.biblebowl.server.game.newGame
 import net.markdrew.biblebowl.server.game.next
 import net.markdrew.biblebowl.server.game.openLobby
 import net.markdrew.biblebowl.server.game.playerView
+import net.markdrew.biblebowl.server.game.problem
 import net.markdrew.biblebowl.server.game.remove
 import net.markdrew.biblebowl.server.game.rename
 import net.markdrew.biblebowl.server.game.replay
@@ -134,10 +135,13 @@ fun Route.gameRoutes(
 ) {
     val wrongCodes = WrongCodes(clock)
 
-    /** The caller, if they may host; otherwise responds and returns null. */
-    suspend fun RoutingContext.host(): UserRecord? {
+    /**
+     * The caller, if they may host; otherwise responds and returns null. With [openGame], for a request about a game that
+     * must turn out to be theirs, a game opened before the setting went off can still be finished.
+     */
+    suspend fun RoutingContext.host(openGame: Boolean = false): UserRecord? {
         val user = currentUser(users) ?: return null
-        if (!requireFeatureEnabled(user, seasons.current().liveGameAccess != FeatureAccess.OFF, "Live games")) return null
+        if (!openGame && !requireFeatureEnabled(user, seasons.current().liveGameAccess != FeatureAccess.OFF, "Live games")) return null
         if (!user.adult) {
             call.respond(HttpStatusCode.Forbidden, ApiError("adults_only", "Only an adult's account can host"))
             return null
@@ -154,6 +158,10 @@ fun Route.gameRoutes(
 
     /** Questions for [settings], or responds and returns null. */
     suspend fun RoutingContext.choose(user: UserRecord, set: StudySet, settings: GameSettingsDto): List<GameQuestion>? {
+        settings.problem()?.let {
+            call.refuse(it)
+            return null
+        }
         val questions = (catalog(set) ?: return null).chooseGame(settings, recent(user, set), Random.Default)
         if (questions == null) {
             call.respond(HttpStatusCode.BadRequest, ApiError("bad_reading", "Choose verses that begin before they end"))
@@ -218,7 +226,7 @@ fun Route.gameRoutes(
         }
 
         post("/games/{code}/host") {
-            val user = host() ?: return@post
+            val user = host(openGame = true) ?: return@post
             val command = call.receive<HostCommand>()
             if (command is HostCommand.Swap) {
                 val state = call.lookAs(user)?.state ?: return@post call.refuse(gameOver)
@@ -251,13 +259,13 @@ fun Route.gameRoutes(
         }
 
         get("/games/{code}/host") {
-            val user = host() ?: return@get
+            val user = host(openGame = true) ?: return@get
             val look = call.lookAs(user, HOST_SCREEN) ?: return@get call.refuse(gameOver)
             call.respondView(look.state, look.connected)
         }
 
         get("/games/{code}/passage") {
-            val user = host() ?: return@get
+            val user = host(openGame = true) ?: return@get
             val state = call.lookAs(user)?.state ?: return@get call.refuse(gameOver)
             if (state.phase != GamePhase.ANSWER) {
                 return@get call.refuse(GameResult.Refused("not_now", "The verses can be shown once the question has ended"))
@@ -267,7 +275,7 @@ fun Route.gameRoutes(
         }
 
         delete("/games/{code}") {
-            val user = host() ?: return@delete
+            val user = host(openGame = true) ?: return@delete
             call.lookAs(user) ?: return@delete call.refuse(gameOver)
             live.close(call.code)
             call.respond(HttpStatusCode.NoContent)
@@ -309,7 +317,8 @@ fun Route.gameRoutes(
                 return null
             }
             val division = person.division(caller.season)
-            GameMember(member.name, person.id, practice.expectedShare(person.id) ?: startingShare(division), division)
+            val kept = practice.expectedShare(person.id)
+            GameMember(member.name, person.id, kept ?: startingShare(division), division, isShareKept = kept != null)
         }
     }
 
@@ -320,6 +329,7 @@ fun Route.gameRoutes(
             if (request.key.length !in KEY_LENGTHS) {
                 return@post call.respond(HttpStatusCode.BadRequest, ApiError("bad_key", "The key must be $KEY_LENGTHS characters long"))
             }
+            request.problem()?.let { return@post call.refuse(it) }
             val player = GamePlayer(
                 id = UUID.randomUUID().toString(), key = request.key, name = request.name, isTeam = request.isTeam,
                 members = members(request) ?: return@post,
@@ -350,10 +360,12 @@ fun Route.gameRoutes(
 
     webSocket("/games/{code}/host/live") {
         val user = firstMessage()?.let { token -> hostBy(token, users, jwt) }
-        val isOpen = user != null && user.adult && (user.isAdmin || seasons.current().liveGameAccess != FeatureAccess.OFF)
-        if (!isOpen) return@webSocket close(CloseReason(LiveClose.REFUSED, "Not allowed"))
-        call.lookAs(user!!) ?: return@webSocket close(CloseReason(LiveClose.GONE, gameOver.message))
-        show(live.watch(call.code, HOST_SCREEN).map { it.state.hostView(clock.millis(), it.connected) }) { it.copy(remainingMs = null) }
+        if (user == null || !user.adult) return@webSocket close(CloseReason(LiveClose.REFUSED, "Not allowed"))
+        call.lookAs(user) ?: return@webSocket close(CloseReason(LiveClose.GONE, gameOver.message))
+        val views = live.watch(call.code, HOST_SCREEN).map { look ->
+            look.state.takeIf { it.hostUserId == user.id }?.hostView(clock.millis(), look.connected)
+        }
+        show(views) { it.copy(remainingMs = null) }
     }
 
     webSocket("/games/{code}/player/live") {

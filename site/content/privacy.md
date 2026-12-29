@@ -127,7 +127,8 @@ that device can't open the account or anyone else's practice. From the account, 
 results, erase them or sign the device out. When Practice is closed for the season, email us instead.
 
 A child of any age can play in a live game that an adult hosts, by typing its code and a name. The page asks for a first
-name only, and we store nothing else about a child who isn't signed in. The name is erased with the game.
+name only. Besides that name, all we store about a child who isn't signed in is their answers and score, and all of it is
+erased with the game.
 
 A parent or guardian can create their own account and link it to their child's
 registration with the code from the child's coach, then follow the registration and scores for
@@ -143,7 +144,7 @@ we will do so.
 - **The share of live-game questions someone is expected to get right** is kept from one season to the next, until their
   practice is erased.
 - **Live games** — names, answers and scores — are erased when the host closes the game. If the host forgets, that happens
-  soon after two hours with nothing going on in it.
+  once two hours have passed with nothing going on in it, or the next time our server is in use after that.
 - **Password-reset codes** expire after 15 minutes.
 - **Server logs** are kept by our hosting provider for a limited time.
 

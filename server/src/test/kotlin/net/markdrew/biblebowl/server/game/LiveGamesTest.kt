@@ -13,7 +13,10 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.server.data.GamePulse
+import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.server.data.GameRepository
+import net.markdrew.biblebowl.server.data.GameResultLine
+import net.markdrew.biblebowl.server.data.PracticeRepository
 import net.markdrew.biblebowl.server.data.HOST_SCREEN
 import net.markdrew.biblebowl.server.data.InMemoryGameRepository
 import net.markdrew.biblebowl.server.data.InMemoryPracticeRepository
@@ -41,6 +44,20 @@ class LiveGamesTest {
         }
     }
 
+    private class Practice(val real: PracticeRepository = InMemoryPracticeRepository()) : PracticeRepository by real {
+        var failsFor: String? = null
+        override fun recordGameAnswer(
+            personId: String, studySet: String, line: GameResultLine, division: Division?, today: Int, countInTotals: Boolean,
+        ): Boolean {
+            check(personId != failsFor) { "the connection dropped" }
+            return real.recordGameAnswer(personId, studySet, line, division, today, countInTotals)
+        }
+        override fun moveExpectedShare(personId: String, from: Int?, to: Int): Boolean {
+            check(personId != failsFor) { "the connection dropped" }
+            return real.moveExpectedShare(personId, from, to)
+        }
+    }
+
     /** Several servers over one store. */
     private class World(val test: TestScope) {
         val clock = object : Clock() {
@@ -49,7 +66,7 @@ class LiveGamesTest {
             override fun withZone(zone: ZoneId): Clock = this
         }
         val store = Counting(InMemoryGameRepository())
-        val practice = InMemoryPracticeRepository()
+        val practice = Practice()
         val today = clock.instant().epochSecond.floorDiv(86_400L).toInt()
 
         inner class Server {
@@ -331,6 +348,61 @@ class LiveGamesTest {
         ask(server, code, "Ben" to WRONG)
         assertEquals(emptyMap(), practice.memory("p-Ann", "acts"))
         assertEquals(emptyList(), practice.questionTotals("acts"))
+    }
+
+    @Test
+    fun oneLostAnswerDoesNotLoseTheOthers() = live {
+        val server = Server()
+        val code = newGame(3, signedIn("Ann"), signedIn("Ben"), signedIn("Cal"))
+        practice.failsFor = "p-Ben"
+        server.screen(code, HOST_SCREEN)
+        pass(100)
+        ask(server, code, "Ann" to WRONG, "Ben" to WRONG, "Cal" to WRONG)
+        assertEquals(listOf(1, 0, 1), listOf("p-Ann", "p-Ben", "p-Cal").map { practice.memory(it, "acts").size })
+    }
+
+    @Test
+    fun oneLostShareDoesNotLoseTheRest() = live {
+        val server = Server()
+        val code = newGame(10, signedIn("Ann"), signedIn("Ben"))
+        practice.failsFor = "p-Ann"
+        server.screen(code, HOST_SCREEN)
+        pass(100)
+        repeat(10) { ask(server, code, "Ann" to RIGHT, "Ben" to RIGHT) }
+        server.next(code)
+        assertEquals(65, practice.expectedShare("p-Ben"))
+        assertEquals(1, store.host("host")?.recent?.size)
+    }
+
+    @Test
+    fun aShareErasedDuringAGameStaysErased() = live {
+        val server = Server()
+        practice.moveExpectedShare("p-Ann", from = null, to = 60)
+        val ann = signedIn("Ann").let { it.copy(members = it.members.map { me -> me.copy(isShareKept = true) }) }
+        val code = newGame(10, ann)
+        server.screen(code, HOST_SCREEN)
+        pass(100)
+        repeat(10) { ask(server, code, "Ann" to RIGHT) }
+        practice.erase("p-Ann")
+        server.next(code)
+        assertNull(practice.expectedShare("p-Ann"))
+    }
+
+    @Test
+    fun aSecondGameMovesTheShareOn() = live {
+        val server = Server()
+        val code = newGame(10, signedIn("Ann"))
+        server.screen(code, HOST_SCREEN)
+        pass(100)
+        repeat(10) { ask(server, code, "Ann" to RIGHT) }
+        server.next(code)
+        pass(5_000)
+        assertIs<GameResult.Ok>(server.live.change(code) { it.newGame() })
+        assertIs<GameResult.Ok>(server.live.change(code) { it.withQuestions(List(10) { n -> testQuestion(n) }, testSettings) })
+        assertIs<GameResult.Ok>(server.live.change(code) { it.openLobby() })
+        repeat(10) { ask(server, code, "Ann" to RIGHT) }
+        server.next(code)
+        assertEquals(70, practice.expectedShare("p-Ann"))
     }
 
     @Test
