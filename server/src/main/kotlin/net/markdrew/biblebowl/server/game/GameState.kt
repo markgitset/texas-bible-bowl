@@ -26,11 +26,15 @@ data class GamePlayer(
     val members: List<GameMember>,
     /** The head start the host chose; null for the one worked out from [members]. */
     val size: HeadStartSize? = null,
-    /** The first question asked after they joined, by index. */
+    /** The first question they could answer, by index. */
     val from: Int = 0,
     /** By question index. */
     val answers: Map<Int, GameAnswer> = emptyMap(),
 )
+
+/** Where someone finished, worked out once so that nothing the host does on the podium can change it. */
+@Serializable
+data class GameFinish(val playerId: String, val place: Int, val score: Int)
 
 /** One game. Everything about it is here, so any server can carry it on. Times are epoch milliseconds. */
 @Serializable
@@ -43,10 +47,14 @@ data class GameState(
     val questions: List<GameQuestion> = emptyList(),
     /** The question being asked, or last asked. */
     val index: Int = 0,
+    /** Goes up each time any question is asked, even again, so that a tap or an answer sent late can't count for another. */
+    val asking: Int = 0,
     val players: List<GamePlayer> = emptyList(),
     val locked: Boolean = false,
     /** At this answer, Auto waits for the host. */
     val held: Boolean = false,
+    /** Everyone who was here for a question, best first, once the game has ended. */
+    val finishes: List<GameFinish> = emptyList(),
     /** How many of the podium's places have been shown. */
     val podiumShown: Int = 0,
     val isReplay: Boolean = false,

@@ -164,7 +164,8 @@ connections.
   right, and longest run of right answers.
 - Each phone shows its own final place and how many it got right. Nobody's last place is shown on the big screen.†
 - Then **Replay the missed ones** asks again, with the same players and new scores, whatever at least a third missed, or the
-  five most missed if there were fewer.† **New game** keeps the players and returns to the settings.
+  five most missed if that comes to fewer.† Silence counts as a miss, but not after someone's last answer, since they may
+  have left.† **New game** keeps the players and returns to the settings.
 - People who ask their device for less motion get none.†
 
 ## 8. What the game remembers
@@ -187,7 +188,7 @@ connections.
 ## 9. When something goes wrong
 
 - **A phone drops out:** it reconnects by itself with its name, score and place, even after its page is closed and opened.
-- **The big screen drops out:** the game waits. The host reopens it from the Host page, on any computer.
+- **The big screen drops out:** the game waits, the podium included. The host reopens it from the Host page, on any computer.
 - **A server machine stops, or the site is updated, mid-game:** every answer is saved as it arrives. If another machine
   is running, devices move to it in a second or two and the game goes on. If none is, they reconnect once one is back,
   usually in under a minute, and the question in progress waits for the host to tap **Ask it again**.
