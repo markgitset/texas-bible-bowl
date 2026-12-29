@@ -1,6 +1,5 @@
 package net.markdrew.biblebowl.web.screens
 
-import kotlinx.browser.document
 import kotlinx.coroutines.launch
 import net.markdrew.biblebowl.api.ChapterDto
 import net.markdrew.biblebowl.api.DailyState
@@ -17,6 +16,7 @@ import net.markdrew.biblebowl.web.Shell
 import net.markdrew.biblebowl.web.child
 import net.markdrew.biblebowl.web.clear
 import net.markdrew.biblebowl.web.errorLine
+import net.markdrew.biblebowl.web.isOnPage
 import net.markdrew.biblebowl.web.onClick
 import net.markdrew.biblebowl.web.showBusy
 import net.markdrew.biblebowl.web.spinner
@@ -33,8 +33,7 @@ fun ChapterDto.ref(): ChapterRef? =
 
 fun ChapterRef.toDto() = ChapterDto(book.name, chapter)
 
-/** True while this element is still what the page shows, which a slow reply should check before drawing in it. */
-val HTMLElement.isShowing: Boolean get() = document.body?.contains(this) == true
+val HTMLElement.isShowing: Boolean get() = isOnPage
 
 /**
  * Shows in [slot] why a practice request failed. When the reason is that this browser is no longer signed in, or the

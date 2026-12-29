@@ -1176,10 +1176,14 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
         }.bodyOrThrow<Unit>()
     }
 
-    /** What the big screen shows. */
+    /** What the big screen shows at the moment. */
+    suspend fun hostLook(code: String): HostViewDto =
+        client.get("${gameUrl(code)}/host") { authorize(); askQuickly() }.bodyOrThrow()
+
+    /** What the big screen shows, as it changes. */
     fun hostView(code: String): LiveView<HostViewDto> = LiveView(
         connect = { onView -> connect("${gameUrl(code)}/host/live", token.orEmpty(), onView) },
-        poll = { client.get("${gameUrl(code)}/host") { authorize(); askQuickly() }.bodyOrThrow() },
+        poll = { hostLook(code) },
     )
 
     /** What the device that joined with [key] shows. */

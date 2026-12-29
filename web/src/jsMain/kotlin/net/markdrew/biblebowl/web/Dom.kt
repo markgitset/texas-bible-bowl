@@ -30,6 +30,9 @@ fun Element.child(
     return e
 }
 
+/** True while this is still part of the page. A slow reply or a timer should check before drawing in it. */
+val Element.isOnPage: Boolean get() = document.body?.contains(this) == true
+
 fun Element.clear() {
     textContent = ""
 }

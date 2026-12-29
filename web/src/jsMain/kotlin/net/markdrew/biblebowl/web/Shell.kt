@@ -2,7 +2,10 @@ package net.markdrew.biblebowl.web
 
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import net.markdrew.biblebowl.api.Permission
 import net.markdrew.biblebowl.api.StudySection
 import net.markdrew.biblebowl.api.hasEventWidePermission
@@ -24,8 +27,11 @@ import net.markdrew.biblebowl.web.screens.FindTheVerseScreen
 import net.markdrew.biblebowl.web.screens.GradingScreen
 import net.markdrew.biblebowl.web.screens.ModerateScreen
 import net.markdrew.biblebowl.web.screens.HeadingsScreen
+import net.markdrew.biblebowl.web.screens.HostGameScreen
+import net.markdrew.biblebowl.web.screens.HostScreen
 import net.markdrew.biblebowl.web.screens.IndexScreen
 import net.markdrew.biblebowl.web.screens.MyScoresScreen
+import net.markdrew.biblebowl.web.screens.PlayScreen
 import net.markdrew.biblebowl.web.screens.PracticePeopleScreen
 import net.markdrew.biblebowl.web.screens.PracticeScreen
 import net.markdrew.biblebowl.web.screens.ProgressScreen
@@ -59,6 +65,20 @@ object Shell {
      * it each render.
      */
     var unsavedChanges: (() -> Boolean)? = null
+    /** Work that belongs to the page being shown, such as a live game's connection. */
+    private var pageJob: Job? = null
+
+    /** Runs [block] until the page is drawn again or left. */
+    fun launchForPage(block: suspend CoroutineScope.() -> Unit) {
+        val page = pageJob ?: Job(scope.coroutineContext[Job]).also { pageJob = it }
+        scope.launch(page, block = block)
+    }
+
+    /** Gives a live game the whole window, without the site's menus, until the page is drawn again or left. */
+    fun hideSiteMenus() {
+        document.body?.classList?.add("tbb-game-open")
+    }
+
     private var routeShown: String? = null
     private var restoringHash = false
 
@@ -67,7 +87,7 @@ object Shell {
         populateStudySections()
         Session.onChange = { render() }
         // Practice waits for this rather than flashing "Not open yet" or a sign-in form first.
-        Session.boot(scope, onBooted = { if (isPracticeRoute(currentRoute())) render() })
+        Session.boot(scope, onBooted = { if (isPracticeRoute(currentRoute()) || isGameRoute(currentRoute())) render() })
         window.addEventListener("hashchange", { render() })
         // Static-site links leave by unloading the page, not by hashchange — same guard applies
         // (the browser shows its own generic leave prompt).
@@ -149,6 +169,10 @@ object Shell {
         // Cleared on every render (not just route changes): whatever screen renders below
         // re-registers its own check, so a replaced screen can't leave a stale one behind.
         unsavedChanges = null
+        pageJob?.cancel()
+        pageJob = null
+        document.body?.classList?.remove("tbb-game-open")
+        document.querySelectorAll("dialog.tbb-dialog").asList().forEach { (it as HTMLElement).remove() }
         routeShown = route
         updateNav(route)
         document.title = "${routeLabel(route)} | Texas Bible Bowl"
@@ -175,7 +199,7 @@ object Shell {
                 }
                 val top = topDestinationOf(route)
                 val quiz = QuizKind.fromRoute(route)
-                if (route != Routes.STUDY && (top != null || quiz != null || route.startsWith("study/") || isPracticeRoute(route))) {
+                if (route != Routes.STUDY && (top != null || quiz != null || route.startsWith("study/") || isPracticeRoute(route) || isGameRoute(route))) {
                     child("li", "breadcrumb-item") {
                         child("a", text = "Study & Practice") { setAttribute("href", "#${Routes.STUDY}") }
                     }
@@ -218,7 +242,7 @@ object Shell {
                 val studyFamily =
                     dest == Routes.STUDY && (
                         topDestinationOf(route) != null || QuizKind.fromRoute(route) != null || route == Routes.DOWNLOADS ||
-                            isPracticeRoute(route)
+                            isPracticeRoute(route) || isGameRoute(route)
                     )
                 route == dest || route.startsWith("$dest/") || studyFamily
             }
@@ -291,6 +315,10 @@ object Shell {
             Routes.PRACTICE_REVIEW -> practice(container) { ReviewScreen.render(container, chapter = null) }
             Routes.PRACTICE_PROGRESS -> practice(container) { ProgressScreen.render(container) }
             Routes.PRACTICE_FIND_THE_VERSE -> practice(container) { FindTheVerseScreen.render(container) }
+            // Anyone may join: the server knows whether a game is open.
+            Routes.PLAY -> if (Session.booted) PlayScreen.render(container, currentParams()["code"]) else container.spinner()
+            Routes.HOST -> hosting(container) { HostScreen.render(container) }
+            Routes.HOST_GAME -> hosting(container) { HostGameScreen.render(container) }
             Routes.QUESTIONS_NEW -> gated(container, Permission.QUESTION_SUBMIT) {
                 ContributeScreen.render(container)
             }
@@ -376,6 +404,12 @@ object Shell {
         feature(container, Session.practiceOpen) {
             if (PracticeDevice.isChildDevice) render() else signedIn(container, render)
         }
+    }
+
+    /** Hosting a live game: open this season, and for a signed-in account. */
+    private fun hosting(container: HTMLElement, render: () -> Unit) {
+        if (!Session.booted) return container.spinner()
+        feature(container, Session.liveGamesOpen) { signedIn(container, render) }
     }
 
     /** Draws the current page again, for a screen that found the session has changed under it. */
