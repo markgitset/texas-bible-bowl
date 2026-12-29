@@ -16,12 +16,15 @@ internal class StudyVerses(private val studyData: StudyData, placed: PlacedVerse
     private val inOrder: List<VersePlace> = placed.byWording.flatten().sortedBy { it.ref }
     private val byChapter: Map<ChapterRef, List<VersePlace>> = inOrder.groupBy { it.ref.chapterRef }
 
-    /** The first verse of [reference], such as "1 Samuel 3:4-5"; null if it can't be read or isn't in the set. */
-    fun firstOf(reference: String): VerseRef? {
-        val (name, chapter, verse) = written.find(reference)?.destructured ?: return null
-        val book = studyData.studySet.books.find { it.briefName.equals(name, ignoreCase = true) }
-            ?: Book.parse(name, default = null) ?: return null
-        return byChapter[ChapterRef(book, chapter.toInt())]?.find { it.ref.verse == verse.toInt() }?.ref
+    /**
+     * The first verse of [reference], such as "1 Samuel 3:4-5", or in [book] when it names none ("3:4"). Null if it
+     * can't be read or isn't in the set. People write these by hand in the bank.
+     */
+    fun firstOf(reference: String, book: Book? = null): VerseRef? {
+        val (name, chapter, verse) = written.find(reference.replace('\u00A0', ' '))?.destructured ?: return null
+        val named = if (name.isEmpty()) book else studyData.studySet.books.find { it.briefName.equals(name, ignoreCase = true) }
+            ?: Book.parse(name, default = null)
+        return byChapter[ChapterRef(named ?: return null, chapter.toInt())]?.find { it.ref.verse == verse.toInt() }?.ref
     }
 
     /** Every verse of [chapter], or null if it isn't in the set. */
@@ -36,6 +39,6 @@ internal class StudyVerses(private val studyData: StudyData, placed: PlacedVerse
     }
 
     private companion object {
-        val written = Regex("""^\s*(\S.*?)\s+(\d{1,3}):(\d{1,3})""")
+        val written = Regex("""^\s*(?:(\S.*?)\.?\s+)?(\d{1,3}):(\d{1,3})""")
     }
 }

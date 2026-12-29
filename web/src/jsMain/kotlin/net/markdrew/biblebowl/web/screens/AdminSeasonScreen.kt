@@ -111,7 +111,8 @@ object AdminSeasonScreen {
         form.child(
             "div", "form-text mb-3",
             "Off: only administrators can open it. By link: anyone with an account " +
-                "who has the link can open it, but it isn't in any menu. On: it's in the menus too.",
+                "who has the link can open it, but it isn't in any menu. On: it's in the menus too. For live games " +
+                "this is who can host: anyone with a game's code can always join it.",
         )
 
         form.field("Prior-year scholarship total", draft.scholarshipAmount) { draft = draft.copy(scholarshipAmount = it) }

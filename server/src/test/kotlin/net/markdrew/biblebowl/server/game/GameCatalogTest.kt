@@ -5,6 +5,7 @@ import net.markdrew.biblebowl.api.PracticeKind
 import net.markdrew.biblebowl.api.QuestionStatus
 import net.markdrew.biblebowl.api.SubmitQuestionRequest
 import net.markdrew.biblebowl.model.Book
+import net.markdrew.biblebowl.model.HeadingEvent
 import net.markdrew.biblebowl.model.Round
 import net.markdrew.biblebowl.model.StudySet
 import net.markdrew.biblebowl.model.VerseRef
@@ -46,8 +47,8 @@ class GameCatalogTest {
 
     private val bank = InMemoryQuestionRepository()
 
-    private fun catalog(): PracticeCatalog =
-        runBlocking { PracticeCatalogs(bank, Clock.systemUTC()) { emptyList() }.forService(service) }
+    private fun catalog(vararg events: HeadingEvent): PracticeCatalog =
+        runBlocking { PracticeCatalogs(bank, Clock.systemUTC()) { events.toList() }.forService(service) }
 
     private fun first(verse: Int) = VerseRef(Book.SA1, 31, verse)
     private fun second(chapter: Int, verse: Int) = VerseRef(Book.SA2, chapter, verse)
@@ -58,6 +59,8 @@ class GameCatalogTest {
         val request = SubmitQuestionRequest(Round.FACT_FINDER, "Who? ${references.toList()} $choices", "a", references.toList(), choices, "SA2", chapter)
         return "D:" + bank.submit("author", null, request, Book.SA2).id.also { bank.setStatus(it, QuestionStatus.APPROVED) }
     }
+
+    private val everything = first(1)..second(3, 41)
 
     private fun VerseRef.key(kind: String) = "$kind:$absoluteVerse"
 
@@ -80,9 +83,49 @@ class GameCatalogTest {
     fun aRepeatedHeadingIsAskedOnlyWhenItsFirstPlaceWasRead() {
         val catalog = catalog()
         assertEquals(listOf(second(1, 1).key("H")), catalog.keysIn(PracticeKind.HEADING, second(1, 1)..second(2, 1)))
-        val asked = assertNotNull(catalog.gameQuestion(first(1).key("H"), Random(0))).asked
+        val asked = assertNotNull(catalog.gameQuestion(first(1).key("H"), everything, Random(0))).asked
         assertEquals("1 Sam 31", asked.answer)
         assertEquals("1 Sam 31", asked.choices[assertNotNull(asked.correctChoice)])
+    }
+
+    @Test
+    fun whatHappensNeverUsesAnEventFromALaterChapter() {
+        // As Acts 22:30 does, this heading runs into the next chapter.
+        val runsOn = inventedStudyService(
+            StudySet("Two chapters", "runs-on", Book.ACT.chapterRange(1, 2)),
+            listOf(
+                InventedChapter("The Storm" to listOf("The wind rose."), "The Trial" to listOf("They sat down.")),
+                InventedChapter("" to listOf("He shouted.", "They argued."), "The End" to listOf("All went home.")),
+            ),
+        )
+        val trial = VerseRef(Book.ACT, 1, 2)
+        fun prompts(vararg events: HeadingEvent): Set<String> {
+            val catalog = runBlocking { PracticeCatalogs(bank, Clock.systemUTC()) { events.toList() }.forService(runsOn) }
+            val chapterOne = VerseRef(Book.ACT, 1, 1)..trial
+            assertTrue(trial.key("W") in catalog.keysIn(PracticeKind.WHAT_HAPPENS, chapterOne))
+            return (0..20).mapNotNull { catalog.gameQuestion(trial.key("W"), chapterOne, Random(it))?.asked?.prompt }.toSet()
+        }
+        val later = HeadingEvent(trial, "Acts 2:1", "Somebody shouts")
+        assertEquals(setOf("A court gathers"), prompts(HeadingEvent(trial, "Acts 1:2", "A court gathers"), later))
+        assertEquals(setOf("They sat down."), prompts(later), "with no event left, its verses do")
+    }
+
+    @Test
+    fun aQuestionWithTooFewOrTooManyChoicesIsNeverAsked() {
+        val six = detail("2 Samuel 3:1", choices = listOf("a", "b", "c", "d", "e", "f"))
+        assertNull(catalog().gameQuestion(six, everything, Random(0)))
+    }
+
+    @Test
+    fun referencesAreReadHoweverPeopleWriteThem() {
+        val written = listOf("2 Samuel 3:2", "2 SAMUEL 3:2", "2 Sam. 3:2", "2\u00A0Samuel\u00A03:2", "3:2", " 3:2-4").map { detail(it) }
+        assertEquals(written.toSet(), catalog().keysIn(PracticeKind.DETAIL, second(3, 2)..second(3, 2)).toSet())
+    }
+
+    @Test
+    fun aRepeatedVerseOpensThePlaceThatWasRead() {
+        val key = first(2).key("F") // also 2 Samuel 3:41
+        assertEquals(second(3, 41).absoluteVerse, catalog().gameQuestion(key, second(3, 41)..second(3, 41), Random(0))?.at)
     }
 
     @Test
@@ -108,7 +151,7 @@ class GameCatalogTest {
         assertEquals(emptyList(), catalog.keysIn(PracticeKind.DETAIL, second(3, 1)..second(3, 40)))
         assertEquals(emptyList(), catalog.keysIn(PracticeKind.DETAIL, second(3, 2)..second(3, 41)))
         assertEquals(setOf(none, nonsense, missing), catalog.keysIn(PracticeKind.DETAIL, second(2, 1)..second(3, 41)).toSet())
-        assertEquals(second(3, 1).absoluteVerse, catalog.gameQuestion(none, Random(0))?.at)
+        assertEquals(second(3, 1).absoluteVerse, catalog.gameQuestion(none, everything, Random(0))?.at)
     }
 
     @Test
@@ -146,13 +189,13 @@ class GameCatalogTest {
             assertTrue(keys.isNotEmpty(), "nothing to ask of $kind")
             assertTrue(six !in keys)
             for (key in keys) {
-                val asked = assertNotNull(catalog.gameQuestion(key, Random(0))).asked
+                val asked = assertNotNull(catalog.gameQuestion(key, everything, Random(0))).asked
                 assertEquals(kind, asked.kind)
                 assertTrue(asked.choices.size in 2..5, "$asked")
                 assertTrue(assertNotNull(asked.correctChoice) in asked.choices.indices)
             }
         }
-        assertNull(catalog.gameQuestion("H:nonsense", Random(0)))
+        assertNull(catalog.gameQuestion("H:nonsense", everything, Random(0)))
     }
 
     @Test
@@ -179,9 +222,9 @@ class GameCatalogTest {
     @Test
     fun aQuestionKnowsWhereItsPassageIs() {
         val catalog = catalog()
-        assertEquals(first(4).absoluteVerse, catalog.gameQuestion(first(4).key("H"), Random(0))?.at)
-        assertEquals(first(2).absoluteVerse, catalog.gameQuestion(first(2).key("F"), Random(0))?.at)
+        assertEquals(first(4).absoluteVerse, catalog.gameQuestion(first(4).key("H"), everything, Random(0))?.at)
+        assertEquals(first(2).absoluteVerse, catalog.gameQuestion(first(2).key("F"), everything, Random(0))?.at)
         val detail = detail("2 Samuel 3:7-9")
-        assertEquals(second(3, 7).absoluteVerse, catalog().gameQuestion(detail, Random(0))?.at)
+        assertEquals(second(3, 7).absoluteVerse, catalog().gameQuestion(detail, everything, Random(0))?.at)
     }
 }
