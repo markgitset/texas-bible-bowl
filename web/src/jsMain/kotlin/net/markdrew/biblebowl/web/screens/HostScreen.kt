@@ -58,12 +58,16 @@ object HostScreen {
                 val home = Session.api.hostHome()
                 val open = home.openCode?.let { Session.api.hostLook(it) }
                 body.clear()
-                if (open != null && open.phase != GamePhase.SETUP) openGame(body, open) else Setup(body, home, open).draw()
+                if (open != null && (open.phase != GamePhase.SETUP || !Session.liveGamesOpen)) openGame(body, open) else Setup(body, home, open).draw()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 if (wentToSignIn(e)) return@launchForPage
                 body.clear()
+                if ((e as? ApiException)?.errorCode == "feature_disabled") {
+                    body.child("p", "text-muted", "Live games aren't open yet.")
+                    return@launchForPage
+                }
                 body.errorLine(e)
                 body.button("Try again", "btn-outline-primary btn-sm") { load(body) }
             }
@@ -75,9 +79,10 @@ object HostScreen {
             child("div", "card-body") {
                 child("h2", "h4 card-title mt-0", "Game ${view.code} is still open")
                 val playing = if (view.players.size == 1) "1 player is" else "${view.players.size} players are"
-                child("p", text = "$playing in it. You can go on with it from this computer, or end it and start another.")
+                val canResume = view.phase != GamePhase.SETUP
+                child("p", text = "$playing in it. " + if (canResume) "You can go on with it from this computer, or end it." else "Live games are off now, so it can only be ended.")
                 child("div", "d-flex flex-wrap gap-2") {
-                    child("a", "btn btn-primary", "Resume") { setAttribute("href", "#${Routes.HOST_GAME}") }
+                    if (canResume) child("a", "btn btn-primary", "Resume") { setAttribute("href", "#${Routes.HOST_GAME}") }
                     button("End it", "btn-outline-danger") { end(this@child, view.code) { load(body) } }
                 }
             }

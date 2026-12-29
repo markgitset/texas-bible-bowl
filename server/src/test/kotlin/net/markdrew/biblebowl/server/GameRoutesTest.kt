@@ -344,6 +344,7 @@ class GameRoutesTest {
         world.seasons.update(world.seasons.current().copy(liveGameAccess = FeatureAccess.OFF))
         suspend fun home() = request(HttpMethod.Get, "/games/mine", hostToken)
         assertEquals(code, home().ok<HostHomeDto>().openCode)
+        assertEquals(HttpStatusCode.Forbidden to "feature_disabled", command(HostCommand.NewGame).refused(), "finished, but not started over")
         request(HttpMethod.Delete, "/games/$code", hostToken).done()
         assertEquals("feature_disabled", home().refused().second)
     }
