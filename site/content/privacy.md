@@ -69,7 +69,7 @@ time, and your IP address. We use these to keep the service running and to limit
 
 **On your device.** The website keeps a few items in your browser's local storage: your sign-in
 token so you stay signed in, a copy of the current season's details so pages load quickly, your
-quiz sound preference, and who is practicing: their name, their division, and on a device handed to a
+quiz sound and game music preferences, and who is practicing: their name, their division, and on a device handed to a
 child, a token that opens only that child's practice. Practice answers wait there until they are
 saved to our servers. During a live game it keeps a key that lets your device back into that game. The Android app stores your quiz sound preference. We set no
 advertising or tracking cookies.

@@ -157,7 +157,8 @@ connections.
 ## 7. Music and the podium
 
 - Music plays **only from the big screen:** a lobby tune, a thinking tune that builds as time runs out, a drumroll and a
-  podium fanfare. The host can mute it. Phones make no sound.†
+  podium fanfare. The host can mute it. Phones make no sound.† It is quiet while a question is read and while its answer
+  is discussed.† The podium takes two seconds a place, with the drums building for each.
 - Tracks must be free to use here without a fee, with the licence and source recorded beside the files. **Mark and his
   kids pick them** from a few choices.
 - **Third place is revealed first, then second, then first.** Two awards ignore head starts and can go to anyone: most

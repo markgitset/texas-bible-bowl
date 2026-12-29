@@ -11,6 +11,7 @@ import net.markdrew.biblebowl.api.HostCommand
 import net.markdrew.biblebowl.api.HostPlayerDto
 import net.markdrew.biblebowl.api.HostViewDto
 import net.markdrew.biblebowl.client.ApiException
+import net.markdrew.biblebowl.client.gameTune
 import net.markdrew.biblebowl.client.untilItLands
 import net.markdrew.biblebowl.web.Routes
 import net.markdrew.biblebowl.web.Session
@@ -21,6 +22,7 @@ import net.markdrew.biblebowl.web.errorLine
 import net.markdrew.biblebowl.web.friendlyError
 import net.markdrew.biblebowl.web.isOnPage
 import net.markdrew.biblebowl.web.ui.GameClock
+import net.markdrew.biblebowl.web.ui.GameMusic
 import net.markdrew.biblebowl.web.ui.ScreenKeys
 import net.markdrew.biblebowl.web.ui.askLine
 import net.markdrew.biblebowl.web.ui.chip
@@ -81,6 +83,7 @@ object HostGameScreen {
 
 private class BigScreen(private val container: HTMLElement, private val code: String) {
     private val keys = ScreenKeys()
+    private val music = GameMusic()
     private lateinit var stage: HTMLElement
     private lateinit var scene: HTMLElement
     private lateinit var notice: HTMLElement
@@ -111,6 +114,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             window.removeEventListener("resize", onResize)
             document.removeEventListener("visibilitychange", onVisible)
             wakeLock?.release()
+            music.close()
         }
     }
 
@@ -146,6 +150,8 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         if (new.phase == GamePhase.SETUP) return window.location.replace("#${Routes.HOST}")
         if (!::stage.isInitialized) build()
         view = new
+        new.remainingMs?.let { music.clock(it, new.settings.seconds) }
+        music.play(gameTune(new.phase, new.awards != null, new.podium.size), new.podium.size)
         val key = listOf(new.phase, new.asking, new.podium.size, new.awards != null)
         val names = listOf(new.top, new.podium, new.awards)
         if (key != sceneKey || names != namesKey) {
@@ -457,8 +463,11 @@ private class BigScreen(private val container: HTMLElement, private val code: St
 
     private fun drawControls() {
         val main = mainAction()
+        // Not in the lobby, where a button drawn again as people join would lose a press.
+        val players = view.players.size.takeIf { view.phase != GamePhase.LOBBY }
         val now = listOf(
-            sceneKey, main?.label, view.locked, view.held, view.settings.auto, view.players.size, document.asDynamic().fullscreenElement != null,
+            sceneKey, main?.label, view.locked, view.held, view.settings.auto, players, document.asDynamic().fullscreenElement != null,
+            music.isMuted,
         )
         // Left alone when nothing about them changed, so that they keep the keyboard.
         if (now == controlsShown && controls.hasChildNodes()) return
@@ -479,6 +488,10 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                 tool("Show the verses", "verses") { showVerses() }
             }
             if (view.phase == GamePhase.PODIUM && isPodiumDone && view.canReplay) newGame()?.let { tool(it.label, "new", it.press) }
+            tool(if (music.isMuted) "Music is off" else "Music is on", "music") {
+                music.mute(!music.isMuted)
+                drawControls()
+            }
             if (document.asDynamic().fullscreenEnabled == true) {
                 val isFull = document.asDynamic().fullscreenElement != null
                 tool(if (isFull) "Leave full screen" else "Full screen", "full") {

@@ -48,6 +48,13 @@ object HostScreen {
         container.child("h1", "page-title", "Host a live game")
         val body = container.child("div")
         load(body)
+        container.child("p", "small text-muted mt-4") {
+            append("Music in the game: “Carefree” and “Local Forecast – Elevator” by Kevin MacLeod (")
+            child("a", text = "incompetech.com") { setAttribute("href", "https://incompetech.com") }
+            append("), adapted under ")
+            child("a", text = "CC BY 4.0") { setAttribute("href", "https://creativecommons.org/licenses/by/4.0/") }
+            append(".")
+        }
     }
 
     private fun load(body: HTMLElement) {

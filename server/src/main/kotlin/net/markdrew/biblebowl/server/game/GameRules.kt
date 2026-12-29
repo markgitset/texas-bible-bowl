@@ -36,7 +36,7 @@ private const val INTERRUPTED_AFTER_MS = 5_000L
 
 private const val AUTO_MS_WHEN_MOST_WERE_RIGHT = 5_000L
 private const val AUTO_MS_WHEN_MOST_MISSED = 12_000L
-private const val REVEAL_MS = 4_000L
+private const val REVEAL_MS = 2_000L
 private const val FEWEST_TO_REPLAY = 5
 
 /** Any kind of space, and characters that show as nothing at all, which could make two names look the same. */
