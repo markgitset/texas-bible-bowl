@@ -70,6 +70,10 @@ object Session {
     /** Whether menus point to live games. */
     val liveGamesInMenus: Boolean get() = season.liveGameAccess == FeatureAccess.ON || isAdminPreview
 
+    /** Whether the server has said what this season is. Until then every setting is the one a new season starts with. */
+    var knowsSeason = false
+        private set
+
     /** The season and any saved sign-in have been fetched, or have failed to be. */
     var booted = false
         private set
@@ -98,6 +102,7 @@ object Session {
         val fetching = scope.launch {
             runCatching { api.currentSeason() }.onSuccess {
                 season = it
+                knowsSeason = true
                 cacheNavState() // feature toggles change which menu items exist
                 onChange()
             }

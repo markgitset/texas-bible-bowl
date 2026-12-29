@@ -27,6 +27,8 @@ import net.markdrew.biblebowl.web.ui.chip
 import net.markdrew.biblebowl.web.ui.choiceColor
 import net.markdrew.biblebowl.web.ui.choiceMark
 import net.markdrew.biblebowl.web.ui.fitText
+import net.markdrew.biblebowl.web.ui.keepingFocus
+import net.markdrew.biblebowl.web.ui.namesLine
 import net.markdrew.biblebowl.web.ui.nowMs
 import net.markdrew.biblebowl.web.ui.openDialog
 import net.markdrew.biblebowl.web.ui.ordinal
@@ -41,6 +43,9 @@ import org.w3c.dom.events.MouseEvent
 
 /** How long after the screen changes its main button ignores a tap, which was probably meant for the screen before. */
 private const val SETTLE_MS = 400
+
+/** The same for what erases the podium, which comes up just as everyone sees who won. */
+private const val PODIUM_SETTLE_MS = 2_000
 
 /**
  * The big screen: a live game from its lobby to its podium. It shows whatever the server last sent and keeps nothing of
@@ -62,6 +67,7 @@ object HostGameScreen {
             } catch (e: Throwable) {
                 if (wentToSignIn(e)) return@launchForPage
                 container.clear()
+                Shell.showSiteMenus()
                 if ((e as? ApiException)?.errorCode == "game_over") {
                     container.child("p", "fs-5", "This game is over.")
                 } else {
@@ -86,13 +92,29 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     private var sceneAt = 0.0
     /** Brings the scene on screen up to date with a new view. */
     private var refresh: (HostViewDto) -> Unit = {}
+    /** Sizes the scene's text, once everything that takes room is there. */
+    private var fit: () -> Unit = {}
+    /** Names on screen that the host can change or remove. */
+    private var namesKey: Any? = null
+    /** How many places the podium had when it was last drawn. */
+    private var placesShown = 0
+    private var verses: HTMLElement? = null
     private var isSending = false
 
+    /** Runs until the page is left or the game is over. */
     suspend fun run() {
-        Session.api.hostView(code).run(::show, onOffline = { isOffline ->
-            if (::notice.isInitialized) say(if (isOffline) "Connection lost. Trying again." else "")
-        })
+        try {
+            Session.api.hostView(code).run(::show, onOffline = { isOffline ->
+                if (::notice.isInitialized) say(if (isOffline) "Connection lost. Trying again." else "")
+            })
+        } finally {
+            window.removeEventListener("resize", onResize)
+            document.removeEventListener("visibilitychange", onVisible)
+            wakeLock?.release()
+        }
     }
+
+    private val onResize: (Event) -> Unit = { if (stage.isOnPage) redraw() }
 
     private fun build() {
         container.clear()
@@ -103,9 +125,10 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         controls = stage.child("div", "tbb-stage-controls")
         keys.listenOn(stage)
         keys.handler = { e ->
-            val isElsewhere = (e.target as? HTMLElement)?.tagName in listOf("BUTTON", "INPUT", "A")
+            val isElsewhere = (e.target as? HTMLElement)?.tagName in listOf("BUTTON", "INPUT", "A") ||
+                document.querySelector("dialog[open]") != null
             val isOurs = (e.key == " " || e.key == "Enter") && !isElsewhere
-            if (isOurs && !e.repeat) mainAction()?.let { (_, press) -> press() }
+            if (isOurs && !e.repeat) mainAction()?.takeIf { it.byKey }?.press?.invoke()
             isOurs
         }
         // After a click, Space should go on with the game rather than press the same button again.
@@ -113,9 +136,10 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             val isPointer = (event as MouseEvent).detail > 0
             if (isPointer) ((event.target as? Element)?.closest("button") as? HTMLElement)?.blur()
         }, true)
+        document.addEventListener("visibilitychange", onVisible)
         keepAwake()
-        val onResize: (Event) -> Unit = { if (stage.isOnPage) redraw() }
         window.addEventListener("resize", onResize)
+        document.asDynamic().fonts?.ready?.then { if (stage.isOnPage) fit() }
     }
 
     private fun show(new: HostViewDto) {
@@ -123,9 +147,14 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         if (!::stage.isInitialized) build()
         view = new
         val key = listOf(new.phase, new.asking, new.podium.size, new.awards != null)
-        if (key != sceneKey) {
+        val names = listOf(new.top, new.podium, new.awards)
+        if (key != sceneKey || names != namesKey) {
+            if (key != sceneKey) {
+                sceneAt = nowMs()
+                verses?.asDynamic()?.close()
+            }
             sceneKey = key
-            sceneAt = nowMs()
+            namesKey = names
             redraw()
         } else {
             refresh(new)
@@ -136,6 +165,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     private fun redraw() {
         scene.clear()
         refresh = {}
+        fit = {}
         stage.className = "tbb-stage" + if (view.phase == GamePhase.LOBBY || view.phase == GamePhase.PODIUM) " tbb-stage-dark" else ""
         when (view.phase) {
             GamePhase.SETUP -> Unit
@@ -145,8 +175,9 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             GamePhase.INTERRUPTED -> interrupted()
             GamePhase.PODIUM -> podium()
         }
-        drawControls() // before anything is fitted, since it takes some of the height
+        drawControls()
         refresh(view)
+        fit()
     }
 
     private fun say(message: String) {
@@ -182,13 +213,15 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                     1 -> "1 player"
                     else -> "${view.players.size} players"
                 }
-                names.clear()
                 names.className = "tbb-lobby-names " + when {
                     view.players.size <= 12 -> "tbb-names-few"
                     view.players.size <= 24 -> "tbb-names-some"
                     else -> "tbb-names-many"
                 }
-                view.players.forEach { player -> names.nameButton(player) }
+                names.keepingFocus {
+                    names.clear()
+                    view.players.forEach { player -> names.nameButton(player) }
+                }
             }
         }
     }
@@ -196,6 +229,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     private fun HTMLElement.nameButton(player: HostPlayerDto) {
         child("button", "tbb-name" + if (player.connected) "" else " tbb-name-away") {
             setAttribute("type", "button")
+            setAttribute("data-id", player.id)
             child("span", "tbb-name-text", player.name)
             if (player.headStart > 0) child("span", "tbb-name-start", "+${points(player.headStart)}")
             if (!player.connected) child("span", "tbb-name-gone", "away")
@@ -238,8 +272,10 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             answered.textContent = if (!hasChoices) "Get ready" else "${view.players.count { it.answered }} of ${view.players.size} answered"
         }
         // The choices keep their room; the question takes what is left.
-        choices?.fitText(largest = 3.2, smallest = 1.5)
-        prompt.fitText(largest = if (hasChoices) 4.4 else 5.4, smallest = 1.6)
+        fit = {
+            choices?.fitText(largest = 3.2, smallest = 1.5)
+            prompt.fitText(largest = if (hasChoices) 4.4 else 5.4, smallest = 1.5)
+        }
     }
 
     // --- the answer -----------------------------------------------------------------------------
@@ -290,8 +326,10 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                 }
             }
         }
-        prompt.fitText(largest = 2.6, smallest = 1.5)
-        results.fitText(largest = 2.6, smallest = 1.5)
+        fit = {
+            prompt.fitText(largest = 2.6, smallest = 1.5)
+            results.fitText(largest = 2.6, smallest = 1.5)
+        }
     }
 
     private fun interrupted() {
@@ -302,7 +340,9 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     }
 
     private fun showVerses() {
-        openDialog("The verses", "tbb-dialog-stage") { close ->
+        // They are for reading aloud, so the game waits.
+        if (view.settings.auto && !view.held) send(HostCommand.Hold)
+        verses = openDialog("The verses", "tbb-dialog-stage") { close ->
             val body = child("div", "tbb-passage")
             body.wakingSpinner()
             child("div", "text-end") { button("Close", "btn-primary btn-lg") { close() } }
@@ -331,15 +371,20 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     private fun podium() {
         val revealed = view.podium.associateBy { it.place }
         val awards = view.awards
+        val hasGrown = view.podium.size > placesShown
+        placesShown = view.podium.size
         scene.child("h1", "tbb-podium-title", if (awards == null) "And the winners are" else "Well played")
         scene.child("div", "tbb-podium") {
             // Second stands to the left of first, as on any podium.
             for (place in listOf(2, 1, 3)) {
                 val there = revealed[place]
-                val isNew = there != null && there.place == view.podium.lastOrNull()?.place
+                val isNew = hasGrown && there != null && there.place == view.podium.lastOrNull()?.place
                 child("div", "tbb-podium-place tbb-podium-$place" + (if (isNew) " tbb-podium-new" else "") + if (there == null) " tbb-podium-empty" else "") {
                     if (there != null) {
-                        child("div", "tbb-podium-names") { there.names.forEach { child("div", "tbb-name-text", it) } }
+                        child("div", "tbb-podium-names") {
+                            val shown = if (there.names.size <= 4) there.names else there.names.take(3) + "and ${there.names.size - 3} others"
+                            shown.forEach { child("div", "tbb-name-text", it) }
+                        }
                         child("div", "tbb-podium-score", points(there.score))
                     }
                     child("div", "tbb-podium-step", if (there == null) "" else ordinal(place))
@@ -366,17 +411,18 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         }
     }
 
-    /** A few names in full; beyond that only how many more there are, so that a big tie fits on the screen. */
-    private fun namesLine(names: List<String>): String =
-        if (names.size <= 3) names.joinToString(", ") else "${names.take(2).joinToString(", ")} and ${names.size - 2} others"
-
     // --- the host's buttons ------------------------------------------------------------------------
 
-    /** What the main button, Space and Enter do now, or null when the game goes on by itself. */
-    private fun mainAction(): Pair<String, () -> Unit>? {
-        fun next(label: String) = label to {
-            val (phase, asking) = view.phase to view.asking
-            if (nowMs() - sceneAt > SETTLE_MS) send(HostCommand.Next(phase, asking), again = true)
+    /** [byKey] is false for what can't be undone, so that Space, tapped once too often, doesn't erase the podium. */
+    private class MainAction(val label: String, val byKey: Boolean, val press: () -> Unit)
+
+    /** What the main button does now, and Space and Enter too as a rule, or null when the game goes on by itself. */
+    private fun mainAction(): MainAction? {
+        fun next(label: String) = MainAction(label, byKey = true) {
+            if (nowMs() - sceneAt > SETTLE_MS) send(HostCommand.Next(view.phase, view.asking), again = true)
+        }
+        fun startOver(label: String, command: HostCommand) = MainAction(label, byKey = false) {
+            if (nowMs() - sceneAt > PODIUM_SETTLE_MS) send(command)
         }
         return when (view.phase) {
             GamePhase.LOBBY -> if (view.players.isEmpty()) null else next("Start the game")
@@ -385,8 +431,8 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             GamePhase.INTERRUPTED -> next("Ask it again")
             GamePhase.PODIUM -> when {
                 !isPodiumDone -> null
-                view.canReplay -> "Replay the missed ones" to { send(HostCommand.Replay) }
-                else -> newGame
+                view.canReplay -> startOver("Replay the missed ones", HostCommand.Replay)
+                else -> startOver("New game", HostCommand.NewGame)
             }
             GamePhase.SETUP, GamePhase.READING -> null
         }
@@ -394,14 +440,13 @@ private class BigScreen(private val container: HTMLElement, private val code: St
 
     /** Nobody at all may have played. */
     private val isPodiumDone: Boolean get() = view.awards != null
-    private val newGame: Pair<String, () -> Unit> = "New game" to { send(HostCommand.NewGame) }
 
     private var controlsShown: Any? = null
 
     private fun drawControls() {
         val main = mainAction()
         val now = listOf(
-            sceneKey, main?.first, view.locked, view.held, view.settings.auto, view.players.size, document.asDynamic().fullscreenElement != null,
+            sceneKey, main?.label, view.locked, view.held, view.settings.auto, view.players.size, document.asDynamic().fullscreenElement != null,
         )
         // Left alone when nothing about them changed, so that they keep the keyboard.
         if (now == controlsShown && controls.hasChildNodes()) return
@@ -421,7 +466,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                 if (view.settings.auto && !view.held) tool("Wait here", "hold") { send(HostCommand.Hold) }
                 tool("Show the verses", "verses") { showVerses() }
             }
-            if (view.phase == GamePhase.PODIUM && isPodiumDone && view.canReplay) tool(newGame.first, "new") { newGame.second() }
+            if (view.phase == GamePhase.PODIUM && isPodiumDone && view.canReplay) tool("New game", "new") { send(HostCommand.NewGame) }
             if (document.asDynamic().fullscreenEnabled == true) {
                 val isFull = document.asDynamic().fullscreenElement != null
                 tool(if (isFull) "Leave full screen" else "Full screen", "full") {
@@ -430,8 +475,9 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             }
             tool(if (view.phase == GamePhase.PODIUM) "Close" else "End the game", "end") { end() }
         }
-        main?.let { (label, press) -> controls.button(label, "tbb-main", "main", press) }
-        focused?.let { (controls.querySelector("[data-id='$it']") as? HTMLElement)?.focus() }
+        main?.let { controls.button(it.label, "tbb-main", "main", it.press) }
+        // On the main button when the one that had it is gone, like "Wait here" once it is pressed.
+        focused?.let { (controls.querySelector("[data-id='$it']") ?: controls.querySelector("[data-id='main']")) as? HTMLElement }?.focus()
     }
 
     private fun end() {
@@ -528,15 +574,16 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         }
     }
 
+    private var wakeLock: dynamic = null
+
+    /** The browser takes the lock back whenever the page is hidden. */
+    private val onVisible: (Event) -> Unit = { keepAwake() }
+
     /** Asks the computer not to dim its screen during the game. Not every browser can. */
     private fun keepAwake() {
-        val stage = stage
-        fun ask() {
-            if (!stage.isOnPage || document.asDynamic().visibilityState != "visible") return
-            js("navigator.wakeLock && navigator.wakeLock.request('screen').catch(function () {})")
-        }
-        // The browser lets go of it whenever the page is hidden.
-        document.addEventListener("visibilitychange", { ask() })
-        ask()
+        if (document.asDynamic().visibilityState != "visible") return
+        window.navigator.asDynamic().wakeLock?.request("screen")?.then(
+            { lock: dynamic -> if (stage.isOnPage) wakeLock = lock else lock.release() }, { _: dynamic -> },
+        )
     }
 }

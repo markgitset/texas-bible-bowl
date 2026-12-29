@@ -123,6 +123,17 @@ class GameViewsTest {
     }
 
     @Test
+    fun whoeverComesWhileAnAnswerIsShowingWasNotAskedIt() {
+        val game = TestGame("Ann", "Ben", questions = 2)
+        game.ask("Ann" to RIGHT)
+        game.join("Late")
+        assertNull(game.phone("Late").result)
+        assertEquals(null, assertNotNull(game.phone("Ben").result).right, "Ben was asked, and didn't answer")
+        game.ask("Late" to WRONG)
+        assertEquals(false, assertNotNull(game.phone("Late").result).right)
+    }
+
+    @Test
     fun whoeverComesAfterTheLastQuestionIsNotPlaced() {
         val game = TestGame("Ann", questions = 1)
         game.ask("Ann" to RIGHT)

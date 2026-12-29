@@ -339,6 +339,16 @@ class GameRoutesTest {
     }
 
     @Test
+    fun aHostFindsTheirOpenGameAfterTheSettingGoesOff() = gameTest {
+        openLobby()
+        world.seasons.update(world.seasons.current().copy(liveGameAccess = FeatureAccess.OFF))
+        suspend fun home() = request(HttpMethod.Get, "/games/mine", hostToken)
+        assertEquals(code, home().ok<HostHomeDto>().openCode)
+        request(HttpMethod.Delete, "/games/$code", hostToken).done()
+        assertEquals("feature_disabled", home().refused().second)
+    }
+
+    @Test
     fun aYoungAccountCannotHost() = gameTest {
         val young = world.token(world.account("teen@tbb.org", "Teen", adult = false))
         assertEquals(HttpStatusCode.Forbidden to "adults_only", tryCreate(young).refused())

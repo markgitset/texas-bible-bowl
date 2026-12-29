@@ -59,7 +59,7 @@
  * Live games. The big screen is read from across a room, so everything on it is measured in --u: a hundredth of the
  * width of the largest 16:9 picture that fits the window. At 1080p that is 19.2px, and nothing is set below 1.5 of them.
  */
-.tbb-game-open { overflow: hidden; }
+body:has(.tbb-stage) { overflow: hidden; }
 .tbb-game-open > nav, .tbb-game-open footer, .tbb-game-open #app > nav { display: none; }
 
 .tbb-choice-0 { --choice: #b0261e; }
@@ -132,17 +132,17 @@
 .tbb-ask { display: flex; justify-content: space-between; gap: 1em; font-size: calc(var(--u) * 1.8); }
 .tbb-prompt { flex: 1 1 0; min-height: 0; overflow: hidden; text-wrap: pretty; line-height: 1.2; }
 .tbb-prompt-alone { display: flex; align-items: center; padding-bottom: calc(var(--u) * 6); }
-.tbb-choices { flex: none; max-height: calc(var(--u) * 27); display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * .8); overflow: hidden; }
+.tbb-choices { flex: none; max-height: calc(var(--u) * 27); display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: calc(var(--u) * .8); overflow: hidden; }
 .tbb-choice { display: flex; align-items: center; gap: .7em; padding: .45em .7em; min-height: calc(var(--u) * 7.6); background: var(--choice); color: #fff; border-radius: calc(var(--u) * .5); font-weight: 600; line-height: 1.2; }
 .tbb-choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .tbb-answered { font-weight: 600; }
 
 /* its answer */
 .tbb-prompt-answered { flex: 0 1 auto; max-height: calc(var(--u) * 9); }
-.tbb-result { min-height: calc(var(--u) * 5); }
+.tbb-result { min-height: calc(var(--u) * 4); }
 .tbb-answer { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.6fr 1fr; gap: calc(var(--u) * 3); }
 .tbb-answer-left { display: flex; flex-direction: column; min-height: 0; gap: calc(var(--u) * 1); }
-.tbb-results { flex: 0 1 auto; min-height: 0; overflow: hidden; display: grid; gap: calc(var(--u) * .5); }
+.tbb-results { flex: 0 1 auto; min-height: 0; overflow: hidden; display: grid; grid-auto-rows: max-content; gap: calc(var(--u) * .5); }
 .tbb-result { position: relative; display: flex; align-items: center; gap: .6em; padding: .35em .6em; border-radius: calc(var(--u) * .4); overflow: hidden; color: #14304d; background: #f0f3f7; line-height: 1.2; }
 .tbb-result > * { position: relative; }
 .tbb-result .tbb-choice-mark { color: var(--choice); }
@@ -200,6 +200,9 @@
 
 /* A player's phone. */
 .tbb-play { max-width: 34rem; margin: 0 auto; }
+.tbb-play-on { display: flex; flex-direction: column; min-height: calc(100svh - 6rem); }
+/* Well away from where the choices are, for whoever is still tapping when the screen changes. */
+.tbb-play-leave { display: flex; justify-content: center; gap: 1.5rem; margin-top: auto; padding-top: 3rem; }
 .tbb-play-top { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .25rem 0 .75rem; font-weight: 600; }
 .tbb-play-prompt { font-size: 1.4rem; margin: 0 0 1rem; outline: none; overflow-wrap: anywhere; }
 .tbb-play-choices { display: grid; gap: .6rem; }

@@ -29,6 +29,7 @@ import net.markdrew.biblebowl.web.ui.chipRow
 import net.markdrew.biblebowl.web.ui.choiceColor
 import net.markdrew.biblebowl.web.ui.choiceLetter
 import net.markdrew.biblebowl.web.ui.choiceMark
+import net.markdrew.biblebowl.web.ui.keepingFocus
 import net.markdrew.biblebowl.web.ui.nowMs
 import net.markdrew.biblebowl.web.ui.ordinal
 import net.markdrew.biblebowl.web.ui.points
@@ -39,6 +40,7 @@ import org.w3c.dom.HTMLInputElement
 
 private const val LONGEST_NAME = 20
 private const val MOST_IN_A_TEAM = 10
+private const val LOCKED = "That game isn't letting anyone else in. Ask the host to unlock it."
 
 /** Joining a live game with its code, then playing it. No account is needed. */
 object PlayScreen {
@@ -58,7 +60,11 @@ object PlayScreen {
     // --- joining ---------------------------------------------------------------------
 
     private fun askCode(page: HTMLElement, problem: String? = null, typed: String = "") {
+        page.className = "tbb-play"
         page.clear()
+        Shell.showSiteMenus()
+        // Or a phone that loads the page again would go back to asking about an old game.
+        Shell.replaceParams(emptyList())
         page.child("h1", "page-title", "Join a game")
         page.child("form") {
             child("label", "form-label", "Game code, from the big screen") { setAttribute("for", "game-code") }
@@ -86,13 +92,15 @@ object PlayScreen {
 
     /** Sees whether [code] is an open game before asking for a name. */
     private fun knock(page: HTMLElement, code: String) {
+        GameSeat.saved()?.takeIf { it.hasJoined && it.code == code }?.let { return play(page, it) }
         page.clear()
         page.wakingSpinner()
         Shell.launchForPage {
             try {
                 val door = Session.api.gameDoor(code)
-                if (door.locked) askCode(page, "That game isn't letting anyone else in. Ask the host to unlock it.", code)
-                else JoinForm(page, code, peopleHere()).draw()
+                val people = peopleHere()
+                // Someone who is in the game already may have come to this device from another.
+                if (door.locked && people.isEmpty()) askCode(page, LOCKED, code) else JoinForm(page, code, people).draw()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -130,6 +138,11 @@ object PlayScreen {
         private var isJoining = false
 
         fun draw(problem: String? = null, focus: String? = null) {
+            page.keepingFocus { drawForm(problem) }
+            focus?.let { (page.querySelector("#$it") as? HTMLElement)?.focus() }
+        }
+
+        private fun drawForm(problem: String?) {
             page.clear()
             page.child("h1", "page-title", "Join game $code")
             page.child("form") {
@@ -147,7 +160,6 @@ object PlayScreen {
                 }
                 addEventListener("submit", { it.preventDefault(); join() })
             }
-            focus?.let { (page.querySelector("#$it") as? HTMLElement)?.focus() }
         }
 
         private fun HTMLElement.alone() {
@@ -224,6 +236,7 @@ object PlayScreen {
                     val seat = GameSeat.at(code)
                     Session.api.joinGame(code, JoinRequest(seat.key, called, isTeam, members))
                     val joined = seat.copy(hasJoined = true).also { it.save() }
+                    Shell.replaceParams(listOf("code" to code))
                     play(page, joined)
                 } catch (e: CancellationException) {
                     throw e
@@ -274,20 +287,32 @@ object PlayScreen {
         /** What was tapped here for a question, by its number, whether or not the server has heard yet. */
         private var tapped: Pair<Int, Int>? = null
 
+        /** The question that the server wouldn't take this phone's answer to. */
+        private var tooLateFor: Int? = null
+
         var hasFinished = false
             private set
 
         private fun build() {
             page.clear()
+            page.className = "tbb-play tbb-play-on"
             Shell.hideSiteMenus()
             top = page.child("div", "tbb-play-top")
             offline = page.child("div") { setAttribute("role", "status") }
             scene = page.child("div")
             spoken = page.child("div", "visually-hidden") { setAttribute("aria-live", "polite") }
-            page.child("div", "text-center mt-4") {
+            page.child("div", "tbb-play-leave") {
                 child("a", "small text-muted", "Leave this page") { setAttribute("href", "#${Routes.STUDY}") }
+                button("Join a different game", "btn-link btn-sm p-0 text-muted") { joinAnother() }
             }
             keys.listenOn(page)
+        }
+
+        private fun joinAnother() {
+            if (!hasFinished && !window.confirm("Leave this game? You won't be able to come back to your points.")) return
+            GameSeat.forget()
+            Shell.replaceParams(emptyList())
+            Session.onChange() // draws this page again
         }
 
         fun connection(isOffline: Boolean) {
@@ -299,15 +324,16 @@ object PlayScreen {
         fun show(view: PlayerViewDto) {
             if (!::scene.isInitialized) build()
             hasFinished = view.finish != null
-            val key = listOf(view.phase, view.asking, view.finish, view.phase == GamePhase.ANSWER && view.result != null)
+            top.clear()
+            top.child("span", "text-truncate", view.name)
+            top.child("span", text = "${points(view.score)} points")
+            val lobby = if (view.phase == GamePhase.LOBBY) view.name to view.headStart else null
+            val key = listOf(view.phase, view.asking, view.finish, view.phase == GamePhase.ANSWER && view.result != null, lobby)
             if (key != sceneKey) {
                 sceneKey = key
                 refresh = {}
                 keys.handler = { false }
                 scene.clear()
-                top.clear()
-                top.child("span", "text-truncate", view.name)
-                top.child("span", text = "${points(view.score)} points")
                 draw(view)
             }
             refresh(view)
@@ -324,7 +350,7 @@ object PlayScreen {
                 )
                 GamePhase.READING -> if (question != null) reading(view, question)
                 GamePhase.ANSWERING -> if (question != null) answering(view, question)
-                GamePhase.ANSWER -> view.result?.let { result(view, it) }
+                GamePhase.ANSWER -> view.result?.let { result(view, it) } ?: message("You're in, ${view.name}", "The next question is coming.")
                 GamePhase.INTERRUPTED -> message("Hold on", "That question was interrupted. The host will ask it again.")
                 GamePhase.PODIUM -> if (finish != null) finished(finish) else message("Watch the big screen", "Here come the winners.")
             }
@@ -390,7 +416,7 @@ object PlayScreen {
             prompt.focus()
             refresh = { now ->
                 now.remainingMs?.let(clock::set)
-                (now.chosen ?: tapped?.takeIf { it.first == asking }?.second)?.let { mark(it) }
+                (now.chosen ?: tapped?.takeIf { it.first == asking && tooLateFor != asking }?.second)?.let { mark(it) }
             }
         }
 
@@ -401,6 +427,7 @@ object PlayScreen {
                 throw e
             } catch (_: ApiException) {
                 // The next view says how the question went, or that the game is over.
+                tooLateFor = asking
                 status.textContent = "That answer came too late to count."
             }
         }
