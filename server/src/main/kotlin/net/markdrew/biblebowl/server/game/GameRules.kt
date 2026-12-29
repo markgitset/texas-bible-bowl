@@ -54,7 +54,10 @@ fun GameState.score(player: GamePlayer): Int = headStart(player) + player.answer
 /** The podium's places as far as they've been shown, from the lowest. After a tie, some places stay empty. */
 fun GameState.podium(): List<PodiumPlaceDto> = podiumPlaces().take(podiumShown)
 
-private fun GameState.podiumPlaces(): List<PodiumPlaceDto> = players.ranked(::score).filter { (place, _) -> place <= 3 }
+/** Everyone who was here for a question, best first, with their places. Someone who came after the last has none. */
+fun GameState.finishers(): List<Pair<Int, GamePlayer>> = players.filter { it.from in questions.indices }.ranked(::score)
+
+private fun GameState.podiumPlaces(): List<PodiumPlaceDto> = finishers().filter { (place, _) -> place <= 3 }
     .groupBy({ it.first }, { it.second })
     .map { (place, sharing) -> PodiumPlaceDto(place, sharing.map { it.name }, score(sharing.first())) }
     .sortedByDescending { it.place }
@@ -123,7 +126,7 @@ fun GameState.join(player: GamePlayer): GameResult {
         name == null || null in members -> badName()
         isTaken(name) -> nameTaken()
         else -> {
-            val from = if (phase == GamePhase.ANSWER) index + 1 else index
+            val from = if (isAnswerShown) index + 1 else index
             Ok(copy(players = players + player.copy(name = name, members = members.filterNotNull(), from = from)))
         }
     }

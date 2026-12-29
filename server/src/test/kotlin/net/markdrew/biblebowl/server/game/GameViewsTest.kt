@@ -123,6 +123,23 @@ class GameViewsTest {
     }
 
     @Test
+    fun whoeverComesAfterTheLastQuestionIsNotPlaced() {
+        val game = TestGame("Ann", questions = 1)
+        game.ask("Ann" to RIGHT)
+        game.join("After", share = 50)
+        game.next()
+        game.join("Later", share = 50)
+        while (game.state.phaseEndsAt != null) game.pass(4_000)
+        assertEquals(listOf(listOf("Ann")), game.host().podium.map { it.names })
+        assertEquals(PlayerFinishDto(place = 1, of = 1, right = 1, asked = 1), game.phone("Ann").finish)
+        assertNull(game.phone("After").finish)
+        assertNull(game.phone("Later").finish)
+        // They play from the next game on.
+        game.apply(game.state.newGame())
+        assertEquals(listOf(0, 0, 0), game.state.players.map { it.from })
+    }
+
+    @Test
     fun noViewHoldsAKeyAPersonOrAnExpectedShare() {
         val game = TestGame()
         game.join("Ann", share = 63)

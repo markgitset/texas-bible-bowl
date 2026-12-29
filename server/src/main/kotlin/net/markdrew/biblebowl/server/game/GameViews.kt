@@ -102,7 +102,7 @@ fun GameState.playerView(playerId: String, now: Long): PlayerViewDto? {
     val player = players.find { it.id == playerId } ?: return null
     // Their score would otherwise jump the moment they answered right.
     val unseen = if (isAnswerShown) 0 else player.answers[index]?.points ?: 0
-    val ranked = if (areStandingsShown || isPodiumDone) players.ranked(::score) else emptyList()
+    val ranked = if (areStandingsShown) players.ranked(::score) else if (isPodiumDone) finishers() else emptyList()
     val at = ranked.indexOfFirst { (_, each) -> each.id == playerId }
     val place = ranked.getOrNull(at)?.first
     return PlayerViewDto(
@@ -126,7 +126,7 @@ fun GameState.playerView(playerId: String, now: Long): PlayerViewDto? {
             AheadDto(next.name, score(next) - score(player))
         },
         finish = if (!isPodiumDone || place == null) null else
-            PlayerFinishDto(place, of = players.size, right = player.right, asked = questions.size - player.from),
+            PlayerFinishDto(place, of = ranked.size, right = player.right, asked = questions.size - player.from),
     )
 }
 
