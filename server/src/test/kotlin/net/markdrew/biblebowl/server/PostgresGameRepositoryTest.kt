@@ -74,7 +74,7 @@ class PostgresGameRepositoryTest : GameRepositoryChecks() {
         val end = {
             games.change(code, shown) { state ->
                 kept = state.players.count { it.answers.isNotEmpty() }
-                state.next(shown)
+                state.next(state.phase, state.asking, shown)
             }
         }
         val answers = names.map { name -> { games.answers(code, name, RIGHT, shown) } }

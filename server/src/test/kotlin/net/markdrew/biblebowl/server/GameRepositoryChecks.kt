@@ -58,14 +58,14 @@ abstract class GameRepositoryChecks {
 
     /** Starts the next question and shows its choices. Returns when that was. */
     protected fun GameRepository.toChoices(code: String, at: Long = now): Long {
-        val reading = does(code, at) { next(at) }
+        val reading = does(code, at) { next(phase, asking, at) }
         val shown = assertNotNull(reading.phaseEndsAt)
         assertEquals(GamePhase.ANSWERING, does(code, shown) { GameResult.Ok(tick(shown, emptySet(), true)) }.phase)
         return shown
     }
 
-    protected fun GameRepository.answers(code: String, name: String, choice: Int, at: Long, question: Int = 0) =
-        answer(code, "id-$name") { it.answer("id-$name", question, choice, elapsedMs = 0, now = at) }
+    protected fun GameRepository.answers(code: String, name: String, choice: Int, at: Long, asking: Int = 1) =
+        answer(code, "id-$name") { it.answer("id-$name", asking, choice, elapsedMs = 0, now = at) }
 
     @Test
     fun aSavedGameComesBackWhole() = check { games ->
@@ -82,7 +82,7 @@ abstract class GameRepositoryChecks {
         assertEquals(listOf(true, false), saved.players.map { it.answers.getValue(0).correct })
         assertEquals(game.questions, saved.questions)
         assertEquals(testSettings, saved.settings)
-        val asked = games.does(game.code, shown) { next(shown) }
+        val asked = games.does(game.code, shown) { next(phase, asking, shown) }
         assertEquals(asked, games.byCode(game.code))
         assertNull(games.byCode("99999"))
         assertNull(games.change("99999", now) { it.lock(true) })
@@ -165,9 +165,9 @@ abstract class GameRepositoryChecks {
         games.answers(code, "Ben", RIGHT, shown)
         games.does(code) { remove("id-Ben") }
         assertEquals(1, games.pulse(code)?.answers)
-        games.does(code, shown) { next(shown) }
+        games.does(code, shown) { next(phase, asking, shown) }
         val again = games.toChoices(code, shown)
-        games.answers(code, "Ann", RIGHT, again, question = 1)
+        games.answers(code, "Ann", RIGHT, again, asking = 2)
         assertEquals(2, games.pulse(code)?.answers)
         // Nobody was running it when it should have ended, so that question is asked again.
         games.does(code) { GameResult.Ok(tick(again + 60_000, emptySet(), true)) }
