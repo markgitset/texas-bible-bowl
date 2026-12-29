@@ -216,8 +216,8 @@ connections.
 
 Measured with 50 connections split between two servers, each held to one processor and 1 GB on a development computer,
 with the database beside them: an answer was accepted within 65 ms, and the last screen changed 0.6 s after the last tap.
-Fly's shared processors and a database across the network will be slower. `FullClassTest` plays a whole game this way with
-dropped phones and stopped servers.
+Fly's shared processors and a database across the network will be slower. That was timed by hand. `FullClassTest`
+plays a whole game with 50 players, dropped phones and stopped servers, all in one process, and checks scores, not speed.
 
 ## 11. Left to the builder
 

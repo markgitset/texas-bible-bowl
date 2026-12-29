@@ -3,15 +3,18 @@ package net.markdrew.biblebowl.server.game
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -91,7 +94,7 @@ class FullClassTest {
     /** A server on a port of its own, that can stop and start again. */
     private inner class Machine(val name: String) {
         val port = ServerSocket(0).use { it.localPort }
-        private var server: EmbeddedServer<*, *>? = null
+        @Volatile private var server: EmbeddedServer<*, *>? = null
         val isUp get() = server != null
 
         fun start() {
@@ -156,16 +159,14 @@ class FullClassTest {
     }
 
     /** One device, which taps each question once and remembers what the server took. */
-    private inner class Phone(val number: Int, url: String, val code: String) {
+    private inner class Phone(val number: Int, private val api: TbbApi, val code: String) {
         val name = "Player $number"
         private val key = "a-long-secret-for-$number"
-        private val api = TbbApi(url)
         val view = MutableStateFlow<PlayerViewDto?>(null)
         val seen = CopyOnWriteArrayList<PlayerViewDto>()
 
         /** What the server accepted, by asking. */
         val answered = ConcurrentHashMap<Int, Int>()
-        val answerShownAt = ConcurrentHashMap<Int, Long>()
         private val tapped = ConcurrentHashMap.newKeySet<Int>()
         private var watching: Job? = null
 
@@ -178,20 +179,24 @@ class FullClassTest {
                 api.playerView(code, key).run(onOffline = {}, onView = { now ->
                     seen += now
                     view.value = now
-                    if (now.phase == GamePhase.ANSWER) answerShownAt.putIfAbsent(now.asking, System.nanoTime())
+                    // Taken, though the reply was lost when a server stopped or this phone dropped out.
+                    now.chosen?.let { answered[now.asking] = it }
                     val choices = now.question?.choices.orEmpty().size
                     if (now.phase == GamePhase.ANSWERING && choices > 0 && tapped.add(now.asking)) {
-                        scope.launch { tap(now.asking, (number * 7 + now.asking) % choices) }
+                        launch { tap(now.asking, (number * 7 + now.asking) % choices) }
                     }
                 })
             }
         }
 
         private suspend fun tap(asking: Int, choice: Int) {
-            delay(Random(number * 100 + asking).nextLong(100, 1_500))
             try {
+                delay(Random(number * 100 + asking).nextLong(100, 1_500))
                 untilItLands { api.answerGame(code, key, GameAnswerRequest(asking, choice, 500)) }
                 answered[asking] = choice
+            } catch (e: CancellationException) {
+                tapped -= asking // dropped out first, so it taps when it is back
+                throw e
             } catch (e: ApiException) {
                 // Too late: the question had ended while this phone was away.
             }
@@ -231,7 +236,7 @@ class FullClassTest {
     }
 
     private suspend fun play(token: String, machines: List<Machine>, url: String, urlWithoutSockets: String) = coroutineScope {
-        val watching = CoroutineScope(coroutineContext + Job())
+        val watching = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
         val api = TbbApi(url)
         assertNotNull(api.restoreSession(token))
         val reading = ReadingDto(VerseDto("ACT", 1, 1), VerseDto("ACT", 5, 1))
@@ -251,9 +256,11 @@ class FullClassTest {
                 screen.value = view
             })
         }
-        val phones = List(PLAYERS) { Phone(it, if (it % 10 == 9) urlWithoutSockets else url, code) }
+        val (guests, guestsWithoutSockets) = TbbApi(url) to TbbApi(urlWithoutSockets)
+        val phones = List(PLAYERS) { Phone(it, if (it % 10 == 9) guestsWithoutSockets else guests, code) }
         phones.map { launch { it.join(); it.watch(watching) } }.forEach { it.join() }
-        withTimeout(10.seconds) { screen.first { view -> view.players.count { it.connected } == PLAYERS } }
+        suspend fun everyoneIsHere() = withTimeout(30.seconds) { screen.first { view -> view.players.count { it.connected } == PLAYERS } }
+        everyoneIsHere()
 
         suspend fun next() = screen.value.let { shown ->
             untilItLands { api.commandGame(code, HostCommand.Next(shown.phase, shown.asking)) }
@@ -271,9 +278,10 @@ class FullClassTest {
                 }
                 4 -> {
                     machines[1].stop()
-                    delay(17_000) // longer than the question had left, so nobody was there when it should have ended
+                    delay(19_000) // longer than the question had left, so nobody was there when it should have ended
                     machines.forEach { it.start() }
                     reach(GamePhase.INTERRUPTED)
+                    everyoneIsHere()
                     next()
                 }
             }
@@ -290,8 +298,8 @@ class FullClassTest {
         for ((asking, view) in ended) {
             val taken = phones.count { it.answered.containsKey(asking) }
             assertEquals(taken, assertNotNull(view.answer).counts.sum(), "answers counted for question ${view.number}")
-            // Only phones that were away can have missed one.
-            assertTrue(taken >= PLAYERS - if (view.number == 3) 10 else 0, "question ${view.number} took $taken")
+            // Even in question 3, which waits for the phones that dropped out.
+            assertEquals(PLAYERS, taken, "question ${view.number}")
         }
         for (phone in phones) {
             val last = assertNotNull(phone.view.value)
