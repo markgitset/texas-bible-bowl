@@ -1,8 +1,8 @@
 # Live game
 
 *Design document for the first half of stage 2 in [practice-and-games.md](practice-and-games.md): what we're building,
-what was decided, and why. Not a build plan. Not yet approved. Change this in the same pull request as anything that
-changes a decision here.*
+what was decided, and why. Not a build plan. Approved 2026-12-29. Change this in the same pull request as anything
+that changes a decision here.*
 
 Items marked † were filled in while writing rather than chosen by Mark, and are open to change.
 
@@ -116,8 +116,8 @@ connections.
   behind the next player they are.
 - **The host taps Next by default,** so there is always time to discuss. Auto can be switched on or off during the game:
   it moves on after about 5 seconds when most were right and about 12 when most missed. The host can always pause.
-- Phones show the full question and choices, except fill in the blank and any question built from a verse. For those the
-  verse is only on the big screen, because ESV text goes only to signed-in accounts.†
+- **Phones show the full question and choices,** including the verse when the question is built from one. That is one
+  verse at a time, so guests see it too. "Show the verses" opens a whole passage, so it stays on the big screen.
 
 ## 6. Scoring
 
@@ -198,7 +198,8 @@ connections.
 
 ## 10. Limits that must hold
 
-- **ESV licence:** at most 20 verses at a time, only to signed-in accounts, and never to a guest's phone.
+- **ESV licence:** a player's device gets at most one verse per question. A passage goes only to the signed-in host's
+  screen, at most 20 verses at a time.
 - **Any season's book,** and sets with several books.
 - **Children's names** never go to another company, and appear only inside the game.
 - **Launch setting:** a separate one for live games, Off, By link or On, as Practice has.

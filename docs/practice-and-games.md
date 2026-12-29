@@ -151,7 +151,8 @@ heading or question in any form, so typed headings, which come later, have none.
 
 ## 10. Limits that must hold
 
-- **ESV licence:** at most 20 verses per request, signed-in accounts only, and the text stays on the server.
+- **ESV licence:** at most 20 verses per request, signed-in accounts only, and the text stays on the server. The one
+  exception: a live game shows guests one verse at a time, when a question is built from it.
 - **Any season's book:** chapters come from the study set, never "1 to N".
 - **Nothing kept without a use.** A person's practice history is erased 60 days after the app moves to the next
   book; the delay protects against changing the setting by mistake. Question totals and the handicap
