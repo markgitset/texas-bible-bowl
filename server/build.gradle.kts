@@ -57,5 +57,6 @@ dependencies {
 
     testImplementation(libs.ktor.server.tests)
     testImplementation(libs.ktor.client.mock)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(kotlin("test"))
 }

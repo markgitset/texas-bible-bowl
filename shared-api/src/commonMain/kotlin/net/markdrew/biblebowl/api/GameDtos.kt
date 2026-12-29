@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.api
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** A verse; [bookCode] is the Book enum name (e.g. "ACT"). */
@@ -174,3 +175,69 @@ data class PlayerViewDto(
     /** Once first place has been shown on the big screen. */
     val finish: PlayerFinishDto? = null,
 )
+
+/** What the Host page starts from. */
+@Serializable
+data class HostHomeDto(
+    /** The host's open game, to resume or end; null when there's none. */
+    val openCode: String?,
+    /** What they chose last time; null the first time, and in a season with another book. */
+    val settings: GameSettingsDto?,
+    /** Every chapter there is to choose from, by its last verse. */
+    val chapters: List<VerseDto>,
+)
+
+/** Something the host does while running a game. */
+@Serializable
+sealed interface HostCommand {
+    /** Puts another question of the same kind in place of the one at [index]. */
+    @Serializable @SerialName("swap") data class Swap(val index: Int) : HostCommand
+    @Serializable @SerialName("lobby") data object OpenLobby : HostCommand
+    /** Goes on from what was on screen when it was tapped, given by the view's [phase] and [asking]. */
+    @Serializable @SerialName("next") data class Next(val phase: GamePhase, val asking: Int) : HostCommand
+    @Serializable @SerialName("auto") data class Auto(val on: Boolean) : HostCommand
+    @Serializable @SerialName("hold") data object Hold : HostCommand
+    @Serializable @SerialName("lock") data class Lock(val on: Boolean) : HostCommand
+    @Serializable @SerialName("rename") data class Rename(val id: String, val name: String) : HostCommand
+    @Serializable @SerialName("remove") data class Remove(val id: String) : HostCommand
+    /** A null [size] goes back to the head start worked out for them. */
+    @Serializable @SerialName("headStart") data class HeadStart(val id: String, val size: HeadStartSize?) : HostCommand
+    @Serializable @SerialName("replay") data object Replay : HostCommand
+    @Serializable @SerialName("newGame") data object NewGame : HostCommand
+}
+
+/** The verses around an answer, for the big screen. */
+@Serializable
+data class PassageDto(val verses: List<PassageVerseDto>)
+
+@Serializable
+data class PassageVerseDto(val reference: String, val text: String)
+
+/** What someone with a code learns before joining. */
+@Serializable
+data class GameDoorDto(val code: String, val locked: Boolean)
+
+/** Someone joining: a [personId] on the caller's account ([PRACTICE_DEVICE_PERSON] on a child's device), or null for a guest. */
+@Serializable
+data class JoinMember(val name: String, val personId: String? = null)
+
+/**
+ * One device joining a game. [key] is a secret it makes up and keeps: it proves who is answering, and sending the same
+ * request again, when the reply to the first was lost, joins only once.
+ */
+@Serializable
+data class JoinRequest(val key: String, val name: String, val isTeam: Boolean = false, val members: List<JoinMember>)
+
+@Serializable
+data class GameAnswerRequest(val asking: Int, val choice: Int, val elapsedMs: Long)
+
+/** The header a player's device sends its key in. */
+const val PLAYER_KEY_HEADER = "X-Player-Key"
+
+/** Why the server closed a live connection for good. Any other reason means try again. */
+object LiveClose {
+    /** The game is over, or this device isn't in it. */
+    const val GONE: Short = 4404
+    /** The account's token is no longer good, or can't host. */
+    const val REFUSED: Short = 4403
+}

@@ -100,6 +100,20 @@ fun GameState.missed(): List<GameQuestion> {
     return (if (byAThird.size >= FEWEST_TO_REPLAY) byAThird else mostMissed).sorted().map { questions[it] }
 }
 
+/**
+ * What each person is now expected to get right, by person id, where this game changes it: only once it's over, and only
+ * for whoever played all of it alone. A replay asks what people have just been told, so it says nothing.
+ */
+fun GameState.newShares(): Map<String, Int> {
+    if (phase != GamePhase.PODIUM || isReplay) return emptyMap()
+    return players.filter { !it.isTeam && it.from == 0 }.mapNotNull { player ->
+        val (_, personId, before) = player.members.single()
+        if (personId == null || before == null) return@mapNotNull null
+        val after = shareAfterGame(before, right = player.right, answered = player.answers.size)
+        if (after == before) null else personId to after
+    }.toMap()
+}
+
 // --- before the game -----------------------------------------------------------
 
 fun GameState.withQuestions(questions: List<GameQuestion>, settings: GameSettingsDto): GameResult =
@@ -125,7 +139,16 @@ fun GameState.openLobby(): GameResult = when {
 
 // --- players ---------------------------------------------------------------------
 
+/**
+ * Adds [player]. A key that is already here is the same request again, and changes nothing. Someone signed in who is
+ * already playing alone gets their own place back on the new device, whose key replaces the old one's.
+ */
 fun GameState.join(player: GamePlayer): GameResult {
+    if (players.any { it.key == player.key }) return Ok(this)
+    val people = player.members.mapNotNull { it.personId }
+    val already = players.filter { each -> each.members.any { it.personId in people } }
+    if (!player.isTeam) already.singleOrNull { !it.isTeam }?.let { mine -> return change(mine.id) { it.copy(key = player.key) } }
+    if (already.isNotEmpty() || people.toSet().size < people.size) return Refused("already_here", "Someone on this device is already playing")
     val name = cleanName(player.name)
     val members = player.members.map { member -> cleanName(member.name)?.let { member.copy(name = it) } }
     return when {
@@ -302,10 +325,16 @@ fun GameState.newGame(): GameResult =
     else if (phase == GamePhase.SETUP) Ok(this) // a second tap, which mustn't lose the questions chosen since
     else Ok(startedOver().copy(phase = GamePhase.SETUP, questions = emptyList(), isReplay = false))
 
-private fun GameState.startedOver() = copy(
-    index = 0, players = players.map { it.copy(from = 0, answers = emptyMap()) }, held = false, finishes = emptyList(),
-    podiumShown = 0, phaseEndsAt = null,
-)
+private fun GameState.startedOver(): GameState {
+    val shares = newShares()
+    return copy(
+        index = 0,
+        players = players.map { player ->
+            player.copy(from = 0, answers = emptyMap(), members = player.members.map { it.copy(share = shares[it.personId] ?: it.share) })
+        },
+        held = false, finishes = emptyList(), podiumShown = 0, phaseEndsAt = null,
+    )
+}
 
 private fun notNow() = Refused("not_now", "The game has moved on")
 private fun notPlaying() = Refused("not_playing", "That player isn't in this game")

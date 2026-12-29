@@ -2,6 +2,7 @@ package net.markdrew.biblebowl.server.data
 
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.server.game.GameAnswer
+import net.markdrew.biblebowl.server.game.GamePlayer
 import net.markdrew.biblebowl.server.game.GameResult
 import net.markdrew.biblebowl.server.game.GameState
 import org.jetbrains.exposed.v1.core.Op
@@ -58,17 +59,17 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
     private fun gameRow(code: String, lock: ForUpdateOption? = null): ResultRow? =
         LiveGamesTable.selectAll().where { LiveGamesTable.code eq code }.let { if (lock == null) it else it.forUpdate(lock) }.singleOrNull()
 
-    /** The game in [row], with the answers of [playerId] or, when null, of everyone. */
-    private fun load(row: ResultRow, playerId: String? = null): GameState {
+    /** The game in [row], with the answers of just the players that [wanted] picks, or of everyone. */
+    private fun load(row: ResultRow, wanted: ((GamePlayer) -> Boolean)? = null): GameState {
+        val state = json.decodeFromString<GameState>(row[LiveGamesTable.state])
         val ofGame: Op<Boolean> = LiveAnswersTable.gameId eq row[LiveGamesTable.id]
         val answers = LiveAnswersTable.selectAll()
-            .where { if (playerId == null) ofGame else ofGame and (LiveAnswersTable.playerId eq playerId) }
+            .where { if (wanted == null) ofGame else ofGame and (LiveAnswersTable.playerId inList state.players.filter(wanted).map { it.id }) }
             .groupBy({ it[LiveAnswersTable.playerId] }) {
                 it[LiveAnswersTable.question] to GameAnswer(
                     it[LiveAnswersTable.choice], it[LiveAnswersTable.correct], it[LiveAnswersTable.elapsedMs], it[LiveAnswersTable.points],
                 )
             }
-        val state = json.decodeFromString<GameState>(row[LiveGamesTable.state])
         return state.copy(players = state.players.map { it.copy(answers = answers[it.id].orEmpty().toMap()) })
     }
 
@@ -116,9 +117,9 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
         }
     }
 
-    override fun answer(code: String, playerId: String, rule: (GameState) -> GameResult): GameResult? = transaction(db) {
+    override fun answer(code: String, key: String, rule: (GameState) -> GameResult): GameResult? = transaction(db) {
         val row = gameRow(code, ForUpdateOption.PostgreSQL.ForShare()) ?: return@transaction null
-        val before = load(row, playerId)
+        val before = load(row) { player -> player.key == key }
         val result = rule(before)
         // The same answer sent twice at once can get this far both times; the key lets only the first in.
         if (result is GameResult.Ok) insertAnswers(row[LiveGamesTable.id], result.state.answersByKey() - before.answersByKey().keys)

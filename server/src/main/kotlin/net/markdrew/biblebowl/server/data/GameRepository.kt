@@ -41,10 +41,10 @@ interface GameRepository {
     fun change(code: String, now: Long, rule: (GameState) -> GameResult): GameResult?
 
     /**
-     * Saves the answer that [rule] gives [playerId]. Unlike [change] it doesn't make others answering wait, but the
+     * Saves the answer that [rule] gives the player whose secret is [key]. Unlike [change] it doesn't make others answering wait, but the
      * question can't end until it is done. [rule] sees no other player's answers. Null when there's no such game.
      */
-    fun answer(code: String, playerId: String, rule: (GameState) -> GameResult): GameResult?
+    fun answer(code: String, key: String, rule: (GameState) -> GameResult): GameResult?
 
     /** Notes that these screens are connected, and count as so until [until]. */
     fun seen(code: String, playerIds: Set<String>, until: Long)
@@ -99,7 +99,7 @@ class InMemoryGameRepository(private val newCode: () -> String = ::newGameCode) 
         }
     }
 
-    override fun answer(code: String, playerId: String, rule: (GameState) -> GameResult): GameResult? = synchronized(lock) {
+    override fun answer(code: String, key: String, rule: (GameState) -> GameResult): GameResult? = synchronized(lock) {
         val game = games[code] ?: return null
         rule(game.state).also { result -> if (result is GameResult.Ok) game.state = result.state }
     }

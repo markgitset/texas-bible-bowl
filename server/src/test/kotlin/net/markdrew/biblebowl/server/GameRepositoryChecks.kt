@@ -65,7 +65,7 @@ abstract class GameRepositoryChecks {
     }
 
     protected fun GameRepository.answers(code: String, name: String, choice: Int, at: Long, asking: Int = 1) =
-        answer(code, "id-$name") { it.answer("id-$name", asking, choice, elapsedMs = 0, now = at) }
+        answer(code, "key-$name") { it.answer("id-$name", asking, choice, elapsedMs = 0, now = at) }
 
     @Test
     fun aSavedGameComesBackWhole() = check { games ->
