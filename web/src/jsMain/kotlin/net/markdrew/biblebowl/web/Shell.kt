@@ -11,6 +11,7 @@ import net.markdrew.biblebowl.api.StudySection
 import net.markdrew.biblebowl.api.hasEventWidePermission
 import net.markdrew.biblebowl.generation.quiz.QuizKind
 import net.markdrew.biblebowl.web.screens.AccountScreen
+import net.markdrew.biblebowl.web.ui.wakingSpinner
 import net.markdrew.biblebowl.web.screens.AdminCountsScreen
 import net.markdrew.biblebowl.web.screens.AdminHousingScreen
 import net.markdrew.biblebowl.web.screens.AdminTribesScreen
@@ -77,6 +78,10 @@ object Shell {
     /** Gives a live game the whole window, without the site's menus, until the page is drawn again or left. */
     fun hideSiteMenus() {
         document.body?.classList?.add("tbb-game-open")
+    }
+
+    fun showSiteMenus() {
+        document.body?.classList?.remove("tbb-game-open")
     }
 
     private var routeShown: String? = null
@@ -316,9 +321,10 @@ object Shell {
             Routes.PRACTICE_PROGRESS -> practice(container) { ProgressScreen.render(container) }
             Routes.PRACTICE_FIND_THE_VERSE -> practice(container) { FindTheVerseScreen.render(container) }
             // Anyone may join: the server knows whether a game is open.
-            Routes.PLAY -> if (Session.booted) PlayScreen.render(container, currentParams()["code"]) else container.spinner()
+            Routes.PLAY -> if (Session.booted) PlayScreen.render(container, currentParams()["code"]) else container.wakingSpinner()
             Routes.HOST -> hosting(container) { HostScreen.render(container) }
-            Routes.HOST_GAME -> hosting(container) { HostGameScreen.render(container) }
+            // Whatever the setting: a game that is open when it goes off can be finished.
+            Routes.HOST_GAME -> if (Session.booted) signedIn(container) { HostGameScreen.render(container) } else container.wakingSpinner()
             Routes.QUESTIONS_NEW -> gated(container, Permission.QUESTION_SUBMIT) {
                 ContributeScreen.render(container)
             }
@@ -408,7 +414,12 @@ object Shell {
 
     /** Hosting a live game: open this season, and for a signed-in account. */
     private fun hosting(container: HTMLElement, render: () -> Unit) {
-        if (!Session.booted) return container.spinner()
+        if (!Session.booted) return container.wakingSpinner()
+        if (!Session.knowsSeason) {
+            container.child("p", text = "The server didn't answer. It may still be waking up.")
+            container.child("button", "btn btn-primary", "Try again") { onClick { window.location.reload() } }
+            return
+        }
         feature(container, Session.liveGamesOpen) { signedIn(container, render) }
     }
 

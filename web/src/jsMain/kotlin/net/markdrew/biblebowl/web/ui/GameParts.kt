@@ -81,6 +81,20 @@ fun HTMLElement.fitText(largest: Double, smallest: Double) {
     }
 }
 
+/** Runs [draw], which draws this element again, and puts the keyboard back on whatever had it, if that is still there. */
+fun HTMLElement.keepingFocus(draw: () -> Unit) {
+    val focused = (document.activeElement as? HTMLElement)?.takeIf { contains(it) }
+    val selector = listOf("data-id", "data-kbd-id", "id").firstNotNullOfOrNull { name ->
+        focused?.getAttribute(name)?.let { "[$name='$it']" }
+    }
+    draw()
+    selector?.let { (querySelector(it) as? HTMLElement)?.focus() }
+}
+
+/** A few names in full; beyond that only how many more there are, so that a big tie fits. */
+fun namesLine(names: List<String>, most: Int = 3): String =
+    if (names.size <= most) names.joinToString(", ") else "${names.take(most - 1).joinToString(", ")} and ${names.size - most + 1} others"
+
 /** A box over the page that keeps the keyboard inside it until it is closed, by its own buttons or Escape. */
 fun openDialog(label: String, classes: String = "", fill: HTMLElement.(close: () -> Unit) -> Unit): HTMLElement {
     // On the full-screen element if there is one, or it would be behind it.

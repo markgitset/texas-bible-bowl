@@ -188,10 +188,13 @@ fun Route.gameRoutes(
 
     authenticate {
         get("/games/mine") {
-            val user = host() ?: return@get
+            val user = host(openGame = true) ?: return@get
+            val open = games.codeOfGameBy(user.id)
+            // A game that is open when the setting goes off can still be found, to be finished.
+            if (open == null && host() == null) return@get
             val set = seasons.currentStudySet()
             val catalog = catalog(set) ?: return@get
-            call.respond(HostHomeDto(games.codeOfGameBy(user.id), memory(user, set)?.settings, catalog.lastVerses.map { it.toDto() }))
+            call.respond(HostHomeDto(open, memory(user, set)?.settings, catalog.lastVerses.map { it.toDto() }))
         }
 
         post("/games") {

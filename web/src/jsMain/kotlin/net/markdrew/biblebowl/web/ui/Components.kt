@@ -153,6 +153,7 @@ fun Element.optionSwitch(label: String, checked: Boolean, onChange: (Boolean) ->
         val input = child("input", "form-check-input") as HTMLInputElement
         input.type = "checkbox"
         input.id = id
+        input.setAttribute("data-id", label)
         input.checked = checked
         input.addEventListener("change", { onChange(input.checked) })
         child("label", "form-check-label", label) { setAttribute("for", id) }

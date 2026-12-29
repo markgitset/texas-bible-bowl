@@ -26,6 +26,7 @@ import net.markdrew.biblebowl.web.errorLine
 import net.markdrew.biblebowl.web.friendlyError
 import net.markdrew.biblebowl.web.onClick
 import net.markdrew.biblebowl.web.ui.chipRow
+import net.markdrew.biblebowl.web.ui.keepingFocus
 import net.markdrew.biblebowl.web.ui.optionSwitch
 import net.markdrew.biblebowl.web.ui.wakingSpinner
 import org.w3c.dom.HTMLElement
@@ -109,7 +110,13 @@ object HostScreen {
         private var isPreviewed = false
         private var isBusy = false
 
-        fun draw(problem: String? = null, thenFocus: String? = null) {
+        /** The game, if it has questions chosen by the settings as they are now. A new game after another has none yet. */
+        private val prepared: HostViewDto? get() = game?.takeIf { it.settings == settings && it.total > 0 }
+
+        /** Everything after the settings, which changes with them. */
+        private lateinit var foot: HTMLElement
+
+        fun draw(problem: String? = null) = body.keepingFocus {
             val scroll = window.scrollY
             body.clear()
             game?.players?.size?.takeIf { it > 0 }?.let {
@@ -127,26 +134,31 @@ object HostScreen {
             }
             body.child("div", "card section-card mb-3") { child("div", "card-body") { howItRuns() } }
 
-            val status = body.child("div") { setAttribute("role", "status") }
+            foot = body.child("div")
+            drawFoot(problem)
+            window.scrollTo(0.0, scroll)
+        }
+
+        private fun drawFoot(problem: String? = null) {
+            foot.clear()
+            val status = foot.child("div") { setAttribute("role", "status") }
             problem?.let { status.errorLine(it) }
             shortfall()?.let { status.child("p", "fw-semibold", it) }
-            body.child("div", "d-flex flex-wrap gap-2 mb-4") {
+            foot.child("div", "d-flex flex-wrap gap-2 mb-4") {
                 button("Preview questions", "btn-outline-primary", id = "preview") {
                     isPreviewed = true
                     act { prepare() }
                 }
-                button(if (shortfall() == null) "Start" else "Start with ${game?.total}", "btn-primary px-4", id = "start") { start() }
+                button(if (shortfall() == null) "Start" else "Start with ${prepared?.total}", "btn-primary px-4", id = "start") { start() }
                 if (game?.players.orEmpty().isNotEmpty()) {
                     button("End the game", "btn-link text-danger") { end(body, game!!.code) { load(body) } }
                 }
             }
             if (isPreviewed) preview()
-            window.scrollTo(0.0, scroll)
-            thenFocus?.let { (body.querySelector("[data-id='$it']") as? HTMLElement)?.focus() }
         }
 
         private fun shortfall(): String? {
-            val total = game?.takeIf { it.settings == settings }?.total ?: return null
+            val total = prepared?.total ?: return null
             if (total >= settings.questions) return null
             return if (total == 1) "There is only 1 question about that." else "There are only $total questions about that."
         }
@@ -163,13 +175,13 @@ object HostScreen {
                         box.id = "kind-$index"
                         box.setAttribute("data-id", "kind-$index")
                         box.checked = line.on
-                        box.addEventListener("change", { change(line.copy(on = box.checked)); draw(thenFocus = "kind-$index") })
+                        box.addEventListener("change", { change(line.copy(on = box.checked)); draw() })
                         child("label", "form-check-label", line.kind.gameLabel) { setAttribute("for", box.id) }
                     }
                     child("span", if (line.on) "" else "text-muted", setup.label(line.reading))
                     button(if (index in changing) "Done" else "Change", "btn-link btn-sm p-0", id = "change-$index") {
                         if (!changing.remove(index)) changing += index
-                        draw(thenFocus = "change-$index")
+                        draw()
                     }
                 }
                 if (index in changing) {
@@ -184,19 +196,19 @@ object HostScreen {
         private fun HTMLElement.readingPicker(id: String, reading: ReadingDto, wholeChapters: Boolean, onChange: (ReadingDto) -> Unit) {
             fun HTMLElement.pick(end: String, at: VerseDto, change: (VerseDto) -> ReadingDto) {
                 child("div", "d-flex align-items-center gap-1") {
-                    fun picked(which: String, verse: VerseDto) {
+                    fun picked(verse: VerseDto) {
                         onChange(change(verse))
-                        draw(thenFocus = "$id-$end-$which")
+                        draw()
                     }
                     child("span", "me-1", if (end == "from") "From" else "to")
                     select("$id-$end-chapter", "Chapter it ${if (end == "from") "begins" else "ends"} in", setup.chapters.map { it.chapterLabel() }, setup.chapters.indexOf(setup.lastVerse(at))) {
                         // A new chapter begins at its beginning and ends at its end.
-                        picked("chapter", setup.chapters[it].let { last -> if (end == "from") last.copy(verse = 1) else last })
+                        picked(setup.chapters[it].let { last -> if (end == "from") last.copy(verse = 1) else last })
                     }
                     if (!wholeChapters) {
                         append(":")
                         select("$id-$end-verse", "Verse it ${if (end == "from") "begins" else "ends"} at", (1..setup.lastVerse(at).verse).map { "$it" }, at.verse - 1) {
-                            picked("verse", at.copy(verse = it + 1))
+                            picked(at.copy(verse = it + 1))
                         }
                     }
                 }
@@ -229,10 +241,15 @@ object HostScreen {
                 input.max = "$MAX_GAME_QUESTIONS"
                 input.style.width = "5.5rem"
                 input.value = "${settings.questions}"
-                input.addEventListener("change", {
-                    settings = settings.copy(questions = (input.value.toIntOrNull() ?: settings.questions).coerceIn(1, MAX_GAME_QUESTIONS))
-                    draw()
+                input.addEventListener("input", {
+                    val typed = input.value.toIntOrNull()?.coerceIn(1, MAX_GAME_QUESTIONS)
+                    if (typed != null && typed != settings.questions) {
+                        settings = settings.copy(questions = typed)
+                        drawFoot()
+                    }
                 })
+                // Leaving the box draws nothing, or a tap on Start would find that its button had been replaced.
+                input.addEventListener("change", { input.value = "${settings.questions}" })
             }
             child("div", "mb-1", "Time to answer")
             chipRow(GAME_SECONDS.map { "$it seconds" to it }, settings.seconds, keyGroup = "seconds") {
@@ -253,20 +270,20 @@ object HostScreen {
         // --- the questions ---------------------------------------------------------------
 
         private fun preview() {
-            val shown = game?.takeIf { it.settings == settings }
+            val shown = prepared
             if (shown == null) {
-                if (game != null) body.child("p", "text-muted", "The settings have changed. Preview again to see the new questions.")
+                if (game != null) foot.child("p", "text-muted", "The settings have changed. Preview again to see the new questions.")
                 return
             }
-            body.child("div", "d-flex flex-wrap align-items-center justify-content-between gap-2") {
+            foot.child("div", "d-flex flex-wrap align-items-center justify-content-between gap-2") {
                 child("h2", "h5 mb-0", if (shown.total == 1) "1 question" else "${shown.total} questions")
                 // The host may be about to put this screen in front of everyone.
                 button(if (showsAnswers) "Hide answers" else "Show answers", "btn-outline-primary btn-sm", id = "answers") {
                     showsAnswers = !showsAnswers
-                    draw(thenFocus = "answers")
+                    draw()
                 }
             }
-            body.child("ol", "list-group list-group-flush mb-4") {
+            foot.child("ol", "list-group list-group-flush mb-4") {
                 shown.preview.forEachIndexed { index, question ->
                     child("li", "list-group-item px-0 d-flex gap-3 align-items-start") {
                         child("div", "flex-grow-1") {
@@ -280,7 +297,7 @@ object HostScreen {
                             }
                         }
                         button("Swap", "btn-outline-secondary btn-sm", id = "swap-$index") {
-                            act(thenFocus = "swap-$index") {
+                            act {
                                 Session.api.commandGame(shown.code, HostCommand.Swap(index))
                                 game = Session.api.hostLook(shown.code)
                             }
@@ -297,7 +314,7 @@ object HostScreen {
             val now = game
             game = when {
                 now == null -> Session.api.createGame(settings)
-                now.settings != settings -> Session.api.changeGame(now.code, settings)
+                prepared == null -> Session.api.changeGame(now.code, settings)
                 else -> now
             }
         }
@@ -312,7 +329,7 @@ object HostScreen {
             }
         }
 
-        private fun act(thenFocus: String? = null, action: suspend () -> Unit) {
+        private fun act(action: suspend () -> Unit) {
             if (isBusy) return
             isBusy = true
             Shell.launchForPage {
@@ -331,7 +348,7 @@ object HostScreen {
                 } finally {
                     isBusy = false
                 }
-                draw(problem, thenFocus)
+                draw(problem)
             }
         }
     }
