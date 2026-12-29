@@ -42,8 +42,12 @@ fun Route.seasonRoutes(users: UserRepository, seasons: SeasonRepository) {
             if (!requirePermission(user, Permission.SEASON_MANAGE)) return@put
             val sent = call.receive<JsonObject>()
             val season = json.decodeFromJsonElement<SeasonDto>(sent).let {
-                // Apps from before practice existed don't send its setting, and mustn't turn it off by saving a fee.
-                if ("practiceAccess" in sent) it else it.copy(practiceAccess = seasons.current().practiceAccess)
+                // Apps from before one of these existed don't send its setting, and mustn't turn it off by saving a fee.
+                val before = seasons.current()
+                it.copy(
+                    practiceAccess = if ("practiceAccess" in sent) it.practiceAccess else before.practiceAccess,
+                    liveGameAccess = if ("liveGameAccess" in sent) it.liveGameAccess else before.liveGameAccess,
+                )
             }
             if (season.eventYear < 2000 || season.chapterCount < 1) {
                 return@put call.respond(

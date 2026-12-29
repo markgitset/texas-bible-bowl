@@ -14,7 +14,7 @@ import net.markdrew.biblebowl.api.ClaimPersonRequest
 import net.markdrew.biblebowl.api.DeleteAccountRequest
 import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.api.MergePeopleRequest
-import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.PracticeDeviceResponse
 import net.markdrew.biblebowl.api.PracticePeopleResponse
 import net.markdrew.biblebowl.api.Role
@@ -31,13 +31,13 @@ import kotlin.test.assertTrue
 /** Who is practicing: the account's people, the switching PIN, and a child's own device token. */
 class PracticePeopleRoutesTest {
 
-    private fun world(access: PracticeAccess = PracticeAccess.ON, test: suspend PracticeWorld.() -> Unit) =
+    private fun world(access: FeatureAccess = FeatureAccess.ON, test: suspend PracticeWorld.() -> Unit) =
         practiceTest(PracticeWorld(access), test = test)
 
     // --- who may open practice -----------------------------------------------------
 
     @Test
-    fun practiceIsOnlyForAdministratorsWhileItIsOff() = world(PracticeAccess.OFF) {
+    fun practiceIsOnlyForAdministratorsWhileItIsOff() = world(FeatureAccess.OFF) {
         val ordinary = token(account("a@tbb.org"))
         assertEquals(HttpStatusCode.Forbidden to "feature_disabled", send(HttpMethod.Get, "/practice/people", ordinary).refused())
         assertEquals(1, list(token(account("admin@tbb.org", role = Role.ADMIN))).people.size)
@@ -45,7 +45,7 @@ class PracticePeopleRoutesTest {
 
     @Test
     fun anyAccountMayOpenItByLinkOrWhenOn() {
-        for (access in listOf(PracticeAccess.BY_LINK, PracticeAccess.ON)) {
+        for (access in listOf(FeatureAccess.BY_LINK, FeatureAccess.ON)) {
             world(access) { assertEquals(1, list(token(account("a@tbb.org"))).people.size) }
         }
     }
@@ -53,7 +53,7 @@ class PracticePeopleRoutesTest {
     @Test
     fun turningPracticeOffStopsADeviceToo() = world {
         val family = family()
-        seasons.update(season.copy(practiceAccess = PracticeAccess.OFF))
+        seasons.update(season.copy(practiceAccess = FeatureAccess.OFF))
         assertEquals(
             HttpStatusCode.Forbidden to "feature_disabled",
             switchPeople(family.childToken, SwitchRequest(pin = PIN)).refused(),
