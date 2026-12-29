@@ -224,7 +224,7 @@ class LiveGamesTest {
         val code = newGame(3, guest("Ann"))
         server.next(code)
         pass(3_000)
-        suspend fun look() = assertNotNull(server.live.look(code, "Ann"))
+        suspend fun look() = assertNotNull(server.live.look(code) { "Ann" })
         assertEquals(setOf("Ann"), look().connected)
         pass(400)
         assertEquals(GamePhase.ANSWERING, look().state.phase)

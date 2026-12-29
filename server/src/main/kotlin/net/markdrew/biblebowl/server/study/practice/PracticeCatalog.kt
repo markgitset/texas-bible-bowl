@@ -102,6 +102,9 @@ class PracticeCatalog internal constructor(private val text: TextQuestions, deta
 
     val items: List<ReviewItem> = sources.flatMap { it.items }
 
+    /** The last verse of each chapter, in order. */
+    val lastVerses: List<VerseRef> get() = text.verses.lastVerses
+
     /** A question about [itemKey] for someone at [level]; null when it can no longer be asked. */
     fun question(itemKey: String, level: Int, random: Random): PracticeQuestionDto? =
         sources.firstNotNullOfOrNull { it.question(itemKey, level, random) }

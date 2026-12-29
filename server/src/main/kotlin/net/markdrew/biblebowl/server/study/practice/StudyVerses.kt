@@ -27,6 +27,9 @@ internal class StudyVerses(private val studyData: StudyData, placed: PlacedVerse
         return byChapter[ChapterRef(named ?: return null, chapter.toInt())]?.find { it.ref.verse == verse.toInt() }?.ref
     }
 
+    /** The last verse of each chapter, in order. */
+    val lastVerses: List<VerseRef> = byChapter.values.map { it.last().ref }
+
     /** Every verse of [chapter], or null if it isn't in the set. */
     fun chapter(chapter: ChapterRef): VerseRange? = byChapter[chapter]?.let { it.first().ref..it.last().ref }
 

@@ -177,14 +177,15 @@ class LiveGames(
     private fun nudge(code: String): Unit = synchronized(watches) { watches[code]?.nudge?.trySend(Unit) }
 
     /**
-     * One look, for a screen that can't stay connected: [screen] then counts as there for a few seconds. Games go on
-     * even when every screen is like that. Null when there's no such game.
+     * One look. The screen that [screenOf] names, if any, counts as there for a few seconds, for one that can't stay
+     * connected. A game goes on even when every screen is like that. Null when there's no such game.
      */
-    suspend fun look(code: String, screen: String? = null): Look? = withContext(io) {
+    suspend fun look(code: String, screenOf: (GameState) -> String? = { null }): Look? = withContext(io) {
+        val stored = games.byCode(code) ?: return@withContext null
         val now = clock.millis()
-        if (screen != null) games.seen(code, setOf(screen), now + POLLED_SEEN_MS)
+        screenOf(stored)?.let { games.seen(code, setOf(it), now + POLLED_SEEN_MS) }
         val pulse = games.pulse(code) ?: return@withContext null
-        val state = games.byCode(code)?.let { moveOn(it, pulse) } ?: return@withContext null
+        val state = moveOn(stored, pulse) ?: return@withContext null
         Look(state, pulse.seenAfter(now))
     }
 
