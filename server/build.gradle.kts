@@ -35,6 +35,7 @@ dependencies {
     implementation(libs.ktor.server.status.pages)
     implementation(libs.ktor.server.call.logging)
     implementation(libs.ktor.server.rate.limit)
+    implementation(libs.ktor.server.websockets)
 
     // ESV fetch (server-side only) — Ktor client
     implementation(libs.ktor.client.core)
@@ -57,5 +58,6 @@ dependencies {
 
     testImplementation(libs.ktor.server.tests)
     testImplementation(libs.ktor.client.mock)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(kotlin("test"))
 }

@@ -277,7 +277,7 @@ private suspend fun RoutingContext.receiveChapter(set: StudySet): ChapterRef? {
 }
 
 /** What can be asked about [set]; responds 503 or 502 and returns null when its text can't be had. */
-private suspend fun RoutingContext.practiceCatalog(
+internal suspend fun RoutingContext.practiceCatalog(
     study: StudyDataRegistry?,
     catalogs: PracticeCatalogs,
     set: StudySet,

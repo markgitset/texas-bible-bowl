@@ -254,6 +254,93 @@ class GameRulesTest {
     }
 
     @Test
+    fun askingToJoinTwiceJoinsOnce() {
+        val game = TestGame("Ann")
+        val before = game.state
+        game.apply(game.state.join(game.solo("Ann").copy(id = "another", name = "Annie")))
+        assertEquals(before, game.state, "the same key is the same device")
+    }
+
+    @Test
+    fun aSignedInPlayerOnANewDeviceKeepsTheirPlace() {
+        val game = TestGame()
+        game.join("Ann", share = 70)
+        game.ask("Ann" to RIGHT)
+        game.apply(game.state.lock(true))
+        game.apply(game.state.join(game.solo("Ann", share = 70).copy(id = "another", key = "new phone")))
+        assertEquals(listOf("Ann" to "new phone"), game.state.players.map { it.id to it.key })
+        assertEquals(3000, game.scores()["Ann"])
+    }
+
+    @Test
+    fun nobodyPlaysTwice() {
+        val game = TestGame()
+        game.join("Ann", share = 70)
+        val ann = game.player("Ann").members
+        val team = game.solo("Team").copy(isTeam = true, members = ann + GameMember("Guest"))
+        assertEquals("already_here", refusal(game.state.join(team)))
+        assertEquals("already_here", refusal(game.state.join(game.solo("Twins").copy(isTeam = true, members = List(2) { GameMember("Ben", "p-Ben") }))))
+        game.apply(game.state.remove("Ann"))
+        game.apply(game.state.join(team))
+        assertEquals("already_here", refusal(game.state.join(game.solo("Ann", share = 70))), "a team's place isn't theirs to take")
+    }
+
+    // --- expected shares -------------------------------------------------------------
+
+    private fun GameState.sharesNow() = newShares().associate { it.personId to it.after }
+
+    private fun wholeGame(questions: Int = 10, play: TestGame.() -> Unit = {}) = TestGame(questions = questions).apply {
+        join("Ann", share = 60)
+        join("Guest")
+        val members = listOf(GameMember("Cal", "p-Cal", 60))
+        apply(state.join(solo("Team").copy(isTeam = true, members = members)))
+        play()
+    }
+
+    @Test
+    fun sharesMoveAfterAWholeGameAlone() {
+        val game = wholeGame()
+        repeat(10) { game.ask("Ann" to RIGHT, "Guest" to RIGHT, "Team" to RIGHT) }
+        val before = game.scores()
+        game.finish()
+        assertEquals(mapOf("p-Ann" to 65), game.state.sharesNow())
+        assertEquals(before, game.scores(), "nobody's score moves with it")
+        game.apply(game.state.newGame())
+        assertEquals(65, game.player("Ann").members.single().share)
+        assertEquals(60, game.player("Team").members.single().share)
+    }
+
+    @Test
+    fun sharesDoNotMoveAfterAReplayAPartOrAShortGame() {
+        val replay = wholeGame(questions = 20)
+        repeat(20) { replay.ask("Ann" to WRONG) }
+        replay.finish()
+        replay.apply(replay.state.replay(replay.now))
+        assertEquals(55, replay.player("Ann").members.single().share)
+        replay.pass(4_000)
+        replay.apply(replay.answer("Ann", RIGHT))
+        replay.next()
+        repeat(19) { replay.ask("Ann" to RIGHT) }
+        replay.finish()
+        assertEquals(emptyMap(), replay.state.sharesNow())
+        replay.apply(replay.state.newGame())
+        assertEquals(55, replay.player("Ann").members.single().share)
+
+        val short = wholeGame(questions = 9)
+        repeat(9) { short.ask("Ann" to RIGHT) }
+        short.finish()
+        assertEquals(emptyMap(), short.state.sharesNow())
+
+        val late = TestGame("Ben", questions = 12)
+        late.ask("Ben" to RIGHT)
+        late.join("Ann", share = 60)
+        repeat(11) { late.ask("Ann" to RIGHT) }
+        assertEquals(emptyMap(), late.state.sharesNow(), "not over")
+        late.finish()
+        assertEquals(emptyMap(), late.state.sharesNow())
+    }
+
+    @Test
     fun aLockedOrFullGameTakesNobody() {
         val game = TestGame(*Array(49) { "P$it" })
         game.apply(game.state.lock(true))

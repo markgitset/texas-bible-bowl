@@ -5,6 +5,7 @@ import net.markdrew.biblebowl.api.GameAwardsDto
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.HeadStartSize
+import net.markdrew.biblebowl.api.JoinRequest
 import net.markdrew.biblebowl.api.MAX_GAME_QUESTIONS
 import net.markdrew.biblebowl.api.PodiumPlaceDto
 import net.markdrew.biblebowl.server.game.GameResult.Ok
@@ -18,6 +19,9 @@ import net.markdrew.biblebowl.server.game.GameResult.Refused
 private const val MOST_PLAYERS = 50
 private const val MOST_IN_A_TEAM = 10
 private const val LONGEST_NAME = 20
+
+/** As typed, before spaces are tidied. */
+private const val LONGEST_TYPED_NAME = 100
 
 /** How long a question shows before its choices: this, and more for each character, up to the longest. */
 private const val READING_MS = 3_000L
@@ -100,15 +104,36 @@ fun GameState.missed(): List<GameQuestion> {
     return (if (byAThird.size >= FEWEST_TO_REPLAY) byAThird else mostMissed).sorted().map { questions[it] }
 }
 
+/** A share that a game has changed. [isKept] as in [GameMember.isShareKept], before the game. */
+data class MovedShare(val personId: String, val before: Int, val isKept: Boolean, val after: Int)
+
+/**
+ * What each person is now expected to get right, where this game changes it: only once it's over, and only
+ * for whoever played all of it alone. A replay asks what people have just been told, so it says nothing.
+ */
+fun GameState.newShares(): List<MovedShare> {
+    if (phase != GamePhase.PODIUM || isReplay) return emptyList()
+    return players.filter { !it.isTeam && it.from == 0 }.mapNotNull { player ->
+        val member = player.members.single()
+        val personId = member.personId ?: return@mapNotNull null
+        val before = member.share ?: return@mapNotNull null
+        val after = shareAfterGame(before, right = player.right, answered = player.answers.size)
+        if (after == before) null else MovedShare(personId, before, member.isShareKept, after)
+    }
+}
+
 // --- before the game -----------------------------------------------------------
 
 fun GameState.withQuestions(questions: List<GameQuestion>, settings: GameSettingsDto): GameResult =
     when {
         phase != GamePhase.SETUP -> notNow()
-        settings.seconds !in GAME_SECONDS || settings.questions !in 1..MAX_GAME_QUESTIONS ->
-            Refused("bad_settings", "Choose ${GAME_SECONDS.joinToString()} seconds, and up to $MAX_GAME_QUESTIONS questions")
-        else -> Ok(copy(questions = questions, settings = settings))
+        else -> settings.problem() ?: Ok(copy(questions = questions, settings = settings))
     }
+
+/** What's wrong with these, if anything, that shows without choosing any questions. */
+fun GameSettingsDto.problem(): Refused? =
+    if (seconds in GAME_SECONDS && questions in 1..MAX_GAME_QUESTIONS) null
+    else Refused("bad_settings", "Choose ${GAME_SECONDS.joinToString()} seconds, and up to $MAX_GAME_QUESTIONS questions")
 
 /** Puts [question] in place of the one [at] that index. */
 fun GameState.swap(at: Int, question: GameQuestion): GameResult = when {
@@ -125,14 +150,22 @@ fun GameState.openLobby(): GameResult = when {
 
 // --- players ---------------------------------------------------------------------
 
+/**
+ * Adds [player]. A key that is already here is the same request again, and changes nothing. Someone signed in who is
+ * already playing alone gets their own place back on the new device, whose key replaces the old one's.
+ */
 fun GameState.join(player: GamePlayer): GameResult {
+    if (players.any { it.key == player.key }) return Ok(this)
+    val people = player.members.mapNotNull { it.personId }
+    val already = players.filter { each -> each.members.any { it.personId in people } }
+    if (!player.isTeam) already.singleOrNull { !it.isTeam }?.let { mine -> return change(mine.id) { it.copy(key = player.key) } }
+    if (already.isNotEmpty() || people.toSet().size < people.size) return Refused("already_here", "Someone on this device is already playing")
     val name = cleanName(player.name)
     val members = player.members.map { member -> cleanName(member.name)?.let { member.copy(name = it) } }
     return when {
         locked -> Refused("locked", "The host isn't letting anyone else in")
         players.size >= MOST_PLAYERS -> Refused("full", "This game is full")
-        members.isEmpty() || members.size > (if (player.isTeam) MOST_IN_A_TEAM else 1) ->
-            Refused("bad_team", "A team can have up to $MOST_IN_A_TEAM people")
+        members.isEmpty() || members.size > (if (player.isTeam) MOST_IN_A_TEAM else 1) -> badTeam()
         name == null || null in members -> badName()
         isTaken(name) -> nameTaken()
         else -> {
@@ -140,6 +173,13 @@ fun GameState.join(player: GamePlayer): GameResult {
             Ok(copy(players = players + player.copy(name = name, members = members.filterNotNull(), from = from)))
         }
     }
+}
+
+/** Refuses a request to join that is too big to be real, before anyone waits for it. The rest is up to [join]. */
+fun JoinRequest.problem(): Refused? = when {
+    members.size > MOST_IN_A_TEAM -> badTeam()
+    (members.map { it.name } + name).any { it.length > LONGEST_TYPED_NAME } -> badName()
+    else -> null
 }
 
 fun GameState.rename(id: String, name: String): GameResult {
@@ -302,12 +342,21 @@ fun GameState.newGame(): GameResult =
     else if (phase == GamePhase.SETUP) Ok(this) // a second tap, which mustn't lose the questions chosen since
     else Ok(startedOver().copy(phase = GamePhase.SETUP, questions = emptyList(), isReplay = false))
 
-private fun GameState.startedOver() = copy(
-    index = 0, players = players.map { it.copy(from = 0, answers = emptyMap()) }, held = false, finishes = emptyList(),
-    podiumShown = 0, phaseEndsAt = null,
-)
+private fun GameState.startedOver(): GameState {
+    val moved = newShares().associateBy { it.personId }
+    return copy(
+        index = 0,
+        players = players.map { player ->
+            player.copy(from = 0, answers = emptyMap(), members = player.members.map { member ->
+                moved[member.personId]?.let { member.copy(share = it.after, isShareKept = true) } ?: member
+            })
+        },
+        held = false, finishes = emptyList(), podiumShown = 0, phaseEndsAt = null,
+    )
+}
 
 private fun notNow() = Refused("not_now", "The game has moved on")
 private fun notPlaying() = Refused("not_playing", "That player isn't in this game")
+private fun badTeam() = Refused("bad_team", "A team can have up to $MOST_IN_A_TEAM people")
 private fun badName() = Refused("bad_name", "Use a name of 1 to $LONGEST_NAME characters")
 private fun nameTaken() = Refused("name_taken", "Someone here already has that name. Add an initial.")

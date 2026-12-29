@@ -368,6 +368,14 @@ This renders the real pipeline without hitting Crossway.
   `UnsentAnswers` (`:client`) keeps what hasn't arrived in local storage, by session; it is sent when that person opens practice again.
 - **Practice text stays within the ESV license**: a session holds at most 20 short questions, and Find the Verse sends ten
   quotations. The question text saved with a session is erased with the rest of a retired book's practice.
+- **Live games** (`docs/live-game.md`; `server/.../game/`, V10 `live_*`): production has two servers and Fly may stop one
+  mid-game, so **no server owns a game**. It lives in the database, and nothing about it may be kept only in memory. The
+  rules are pure functions on `GameState` that are told the time. `GameRepository.change` applies one while holding the
+  game's row, and an answer is a row of its own. `LiveGames` runs a loop for each game with a screen on this server: it
+  reads a small `pulse` twice a second, does whatever time has made due, and sends views to its screens. Changes are
+  ordinary requests; sockets only send views, and a device that can't keep one open asks for the same view each second.
+  The right answer never goes to a player before the question ends, and names are never logged. A tap or an answer says
+  which `asking` it was for, so a late one can't count for something else.
 - **Password-reset email** (`POST /auth/forgot-password` → 6-digit code): outbound SMTP is
   configured entirely by env vars (`SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`, optional
   `SMTP_PORT`=587 and `SMTP_FROM`=username — fly secrets in prod). Unset → `LogOnlyEmailService`

@@ -10,6 +10,8 @@ import net.markdrew.biblebowl.api.ShirtSize
 import net.markdrew.biblebowl.api.UpsertRosterEntryRequest
 import net.markdrew.biblebowl.api.VerseAnswerDto
 import net.markdrew.biblebowl.generation.review.MemoryState
+import net.markdrew.biblebowl.generation.review.ReviewItem
+import net.markdrew.biblebowl.generation.review.chooseReview
 import net.markdrew.biblebowl.model.Book
 import net.markdrew.biblebowl.model.ChapterRef
 import net.markdrew.biblebowl.server.data.AddMemberResult
@@ -21,6 +23,7 @@ import net.markdrew.biblebowl.server.data.AnswerOutcome.OUT_OF_ORDER
 import net.markdrew.biblebowl.server.data.AnswerOutcome.RECORDED
 import net.markdrew.biblebowl.server.data.CongregationRepository
 import net.markdrew.biblebowl.server.data.CreateCongregationResult
+import net.markdrew.biblebowl.server.data.GameResultLine
 import net.markdrew.biblebowl.server.data.MergeResult
 import net.markdrew.biblebowl.server.data.PeopleRepository
 import net.markdrew.biblebowl.server.data.PersonClaimResult
@@ -34,6 +37,7 @@ import net.markdrew.biblebowl.server.data.VerseRun
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -405,6 +409,116 @@ abstract class PracticeRepositoryChecks {
         assertEquals(0, practice.eraseRetired(acts, 700))
         assertEquals(0, practice.eraseRetired("luke", 701), "the clock starts over")
         assertTrue(practice.hasHistory(sam))
+    }
+
+    // --- live games ---------------------------------------------------------------
+
+    private fun Stores.inAGame(
+        personId: String, n: Int, correct: Boolean, on: Int = today, solo: Boolean = true, division: Division? = Division.JUNIOR,
+    ) = assertTrue(practice.recordGameAnswer(personId, acts, GameResultLine("item$n", "question$n", correct, 1000), division, on, solo))
+
+    @Test
+    fun aMissInAGameIsDueTomorrow() = check {
+        val sam = child()
+        practiceOn(sam)
+        inAGame(sam, 1, correct = false)
+        inAGame(sam, 2, correct = false)
+        val dueTomorrow = MemoryState(0, today + 1)
+        assertEquals(mapOf("item1" to dueTomorrow, "item2" to dueTomorrow), practice.memory(sam, acts))
+    }
+
+    @Test
+    fun aRightAnswerInAGameMovesUpOnlyWhatIsDue() = check {
+        val sam = child()
+        inAGame(sam, 1, correct = true)
+        assertEquals(MemoryState(1, today + 1), practice.memory(sam, acts)["item1"])
+        inAGame(sam, 1, correct = true)
+        assertEquals(MemoryState(1, today + 1), practice.memory(sam, acts)["item1"], "the same day proves little")
+        inAGame(sam, 1, correct = true, on = today + 1)
+        assertEquals(MemoryState(2, today + 3), practice.memory(sam, acts)["item1"])
+    }
+
+    @Test
+    fun aMissFromAChapterNotOpenedYetWaits() = check {
+        val sam = child()
+        inAGame(sam, 5, correct = false)
+        val items = listOf(ReviewItem("item1", PracticeKind.DETAIL, listOf(ch(1))), ReviewItem("item5", PracticeKind.DETAIL, listOf(ch(5))))
+        fun reviewThrough(n: Int) =
+            chooseReview(items, practice.memory(sam, acts), ch(n), today + 1, Random(0)).map { it.key }.toSet()
+        assertEquals(setOf("item1"), reviewThrough(4))
+        assertEquals(setOf("item1", "item5"), reviewThrough(5))
+    }
+
+    @Test
+    fun onlySoloGameAnswersReachTheTotals() = check {
+        val sam = child()
+        inAGame(sam, 1, correct = false, solo = false)
+        assertEquals(emptyList(), practice.questionTotals(acts))
+        inAGame(sam, 1, correct = true)
+        inAGame(sam, 2, correct = true)
+        assertEquals(
+            setOf(
+                QuestionTotals("question1", Division.JUNIOR, 1, 1, 1000, 0, 0, 0), // Sam had met it on a team
+                QuestionTotals("question2", Division.JUNIOR, 1, 1, 1000, 1, 1, 1000),
+            ),
+            practice.questionTotals(acts).toSet(),
+        )
+    }
+
+    @Test
+    fun aGameNeverTouchesTheStreak() = check {
+        val sam = child()
+        val review = practice.createSession(newSession(sam))
+        inAGame(sam, 1, correct = true)
+        inAGame(sam, 2, correct = true)
+        assertEquals(emptySet(), practice.completedDays(sam, acts))
+        assertEquals(review, practice.dailySession(sam, acts, today))
+    }
+
+    @Test
+    fun aShareOutlivesARetiredBookButNotAnErasure() = check {
+        val sam = child()
+        assertNull(practice.expectedShare(sam))
+        practiceOn(sam)
+        assertTrue(practice.moveExpectedShare(sam, from = null, to = 60))
+        assertTrue(practice.moveExpectedShare(sam, from = 60, to = 65))
+        assertFalse(practice.moveExpectedShare(sam, from = 60, to = 70), "it has moved since")
+        assertFalse(practice.moveExpectedShare(sam, from = null, to = 70), "it isn't their first")
+        practice.eraseRetired("luke", 600)
+        assertEquals(1, practice.eraseRetired("luke", 660))
+        assertEquals(65, practice.expectedShare(sam))
+        assertTrue(practice.hasHistory(sam))
+        practice.erase(sam)
+        assertFalse(practice.moveExpectedShare(sam, from = 65, to = 70), "it was erased")
+        assertNull(practice.expectedShare(sam))
+        assertFalse(practice.hasHistory(sam))
+    }
+
+    @Test
+    fun mergingKeepsTheKeptPersonsShare() = check {
+        val parentId = parent()
+        val (keep, merge, third) = listOf("Sam", "Samuel", "Sammy").map { child(it, parentId) }
+        practice.moveExpectedShare(merge, from = null, to = 80)
+        practice.merge(keep, merge)
+        assertEquals(80, practice.expectedShare(keep))
+        assertNull(practice.expectedShare(merge))
+        practice.moveExpectedShare(third, from = null, to = 50)
+        practice.merge(keep, third)
+        assertEquals(80, practice.expectedShare(keep))
+        assertFalse(practice.hasHistory(third))
+    }
+
+    @Test
+    fun rosterRemovalKeepsAChildWhoHasPlayed() = check {
+        val (_, teamId) = team()
+        val entry = addToTeam(teamId, "Sam")
+        val samId = assertNotNull(registrations.contestantIdForMember(entry.id))
+        val played = child()
+        practice.moveExpectedShare(played, from = null, to = 70)
+        practice.merge(samId, played)
+        assertTrue(registrations.deleteMember(entry.id))
+        assertNotNull(people.personWithParticipations(samId))
+        assertEquals(70, practice.expectedShare(samId))
     }
 
     // --- people -----------------------------------------------------------------

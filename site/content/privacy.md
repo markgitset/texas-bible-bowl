@@ -3,7 +3,7 @@ title: "Privacy Policy"
 description: "What information Texas Bible Bowl collects through its website and app, how it is used, and how to delete your account."
 ---
 
-*Effective December 25, 2026*
+*Effective December 29, 2026*
 
 Texas Bible Bowl is operated by Bridges to the World, a 501(c)(3) non-profit organization doing
 business as Texas Bible Bowl ("we", "us"). This policy covers the website at texasbiblebowl.org,
@@ -48,6 +48,19 @@ of the devices you have handed to a child, so that you can sign them out. We cou
 question is answered correctly, and how long it takes, in each age division. Those totals hold no names and don't show who
 answered.
 
+**If you play in a live game**, which an adult hosts and anyone with its code can join without an
+account, we store while the game is open:
+
+- the name you play under, which can be just a first name, and the names on your team;
+- your answers, how long they took, and your score.
+
+Everyone in the room can see the names, the top five scores and the winners on the host's screen. When the game is over
+all of this is erased, as described under [How long we keep it](#how-long-we-keep-it), and nothing is kept about
+players who weren't signed in. For someone who joins with their account, or on a device handed to them for Practice, we
+also store how they answered with their practice, and the share of questions we expect them to get right, which sets
+their head start in the next game. For the host, we store the settings they chose and which questions their last two
+games asked.
+
 **If you contribute to the question bank**, we store the questions you submit and the votes you
 cast, linked to your account. Questions appear to other users with your display name.
 
@@ -58,7 +71,7 @@ time, and your IP address. We use these to keep the service running and to limit
 token so you stay signed in, a copy of the current season's details so pages load quickly, your
 quiz sound preference, and who is practicing: their name, their division, and on a device handed to a
 child, a token that opens only that child's practice. Practice answers wait there until they are
-saved to our servers. The Android app stores your quiz sound preference. We set no
+saved to our servers. During a live game it keeps a key that lets your device back into that game. The Android app stores your quiz sound preference. We set no
 advertising or tracking cookies.
 
 **What we don't collect.** The Android app asks for no device permissions beyond internet access:
@@ -69,6 +82,7 @@ donations are handled entirely by PayPal.
 
 - To run the event: registration, team rosters, housing, check-in, scoring and awards.
 - To choose what each person practices next, and to show their progress.
+- To run live games, and to give players who find the questions harder a head start.
 - To see which questions are easy and which are hard.
 - To provide your account, and to email you a code when you ask to reset your password.
 - To contact coaches and adult participants about the event.
@@ -85,7 +99,8 @@ We do not use your information for advertising, and we do not sell or rent it to
 - **Practice results** are shown only to the person practicing and to the account that manages them.
   Coaches and event staff can't see them in the app. Registrars can look up the name and birthdate of
   someone you add for practice, as they can for anyone on a registration.
-- **Other users of the app** see only your display name, on questions you contributed. Scores
+- **Everyone in a live game** can see the names on the host's screen, and the top scores.
+- **Other users of the app** otherwise see only your display name, on questions you contributed. Scores
   are visible to the contestant, to whoever manages their registration, and to event staff.
 - **Service providers** that host the service for us: Fly.io (servers), Neon (database) and our
   email provider (password-reset emails). They process the data on our behalf and may not use it
@@ -111,6 +126,10 @@ store the child's answers, as described under Practice above. We ask the child f
 that device can't open the account or anyone else's practice. From the account, the adult can see the
 results, erase them or sign the device out. When Practice is closed for the season, email us instead.
 
+A child of any age can play in a live game that an adult hosts, by typing its code and a name. The page asks for a first
+name only. Besides that name, all we store about a child who isn't signed in is their answers and score, and all of it is
+erased with the game.
+
 A parent or guardian can create their own account and link it to their child's
 registration with the code from the child's coach, then follow the registration and scores for
 them. If you are a parent or guardian and want to see, correct or delete what we hold about your child, email us and
@@ -122,13 +141,17 @@ we will do so.
 - **Event records** — registrations, rosters and results — are kept as the event's history.
 - **Practice results** are erased about 60 days after the season moves on to another book. The
   name and birthdate of someone you add stay until you remove them or delete your account.
+- **The share of live-game questions someone is expected to get right** is kept from one season to the next, until their
+  practice is erased.
+- **Live games** — names, answers and scores — are erased when the host closes the game. If the host forgets, that happens
+  once two hours have passed with nothing going on in it, or the next time our server is in use after that.
 - **Password-reset codes** expire after 15 minutes.
 - **Server logs** are kept by our hosting provider for a limited time.
 
 ## Erasing practice
 
 Sign in, open [Practice](/app/#practice/people), and choose **Erase practice** beside a person's name.
-Everything they have practiced is erased at once. If they were never registered for an event, **Remove**
+Everything they have practiced is erased at once, with the share of live-game questions we expect them to get right. If they were never registered for an event, **Remove**
 erases their practice and removes their name and birthdate too.
 
 ## Deleting your account
@@ -146,7 +169,8 @@ will delete it for you.
 **What is deleted:** your sign-in, email address, display name, password, contact details and
 roles. People you added to your account who were never registered for an event are deleted too. So is
 the practice of everyone on your account, except someone who also has their own account: they keep
-theirs. Devices you handed to a child stop working.
+theirs. Devices you handed to a child stop working. A live game you have open is closed and erased, with the settings we
+kept for hosting.
 This happens immediately and cannot be undone.
 
 **What is kept:**

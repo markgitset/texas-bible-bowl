@@ -1,6 +1,7 @@
 package net.markdrew.biblebowl.server.game
 
 import kotlinx.serialization.Serializable
+import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.HeadStartSize
@@ -10,7 +11,14 @@ import net.markdrew.biblebowl.api.HeadStartSize
  * get right.
  */
 @Serializable
-data class GameMember(val name: String, val personId: String? = null, val share: Int? = null)
+data class GameMember(
+    val name: String,
+    val personId: String? = null,
+    val share: Int? = null,
+    val division: Division? = null,
+    /** False while [share] is only what their division is expected to get, because nothing is kept about them yet. */
+    val isShareKept: Boolean = false,
+)
 
 @Serializable
 data class GameAnswer(val choice: Int, val correct: Boolean, val elapsedMs: Long, val points: Int)

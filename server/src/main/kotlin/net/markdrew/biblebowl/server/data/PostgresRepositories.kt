@@ -212,6 +212,8 @@ class PostgresUserRepository(private val db: Database) : UserRepository {
             RoleGrantsTable.deleteWhere { RoleGrantsTable.userId eq userId }
             PasswordResetCodesTable.deleteWhere { PasswordResetCodesTable.userId eq userId }
             PracticeDevicesTable.deleteWhere { PracticeDevicesTable.userId eq userId }
+            LiveGamesTable.deleteWhere { LiveGamesTable.hostUserId eq userId }
+            GameHostsTable.deleteWhere { GameHostsTable.userId eq userId }
         }
         scrubbed
     }.also { cache.remove(userId) }

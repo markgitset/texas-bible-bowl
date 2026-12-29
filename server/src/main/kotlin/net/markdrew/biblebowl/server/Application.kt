@@ -7,6 +7,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
 import io.ktor.server.auth.jwt.JWTPrincipal
@@ -22,17 +23,27 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.pingPeriod
+import io.ktor.server.websocket.timeout
 import kotlinx.coroutines.launch
 import java.nio.file.Path
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.api.ApiError
+import net.markdrew.biblebowl.api.PLAYER_KEY_HEADER
 import net.markdrew.biblebowl.api.Role
 import net.markdrew.biblebowl.api.RoleGrant
 import net.markdrew.biblebowl.server.data.CongregationRepository
 import net.markdrew.biblebowl.server.data.DatabaseFactory
+import net.markdrew.biblebowl.server.data.GameRepository
+import net.markdrew.biblebowl.server.game.GameRecords
+import net.markdrew.biblebowl.server.game.LiveGames
+import net.markdrew.biblebowl.server.routes.gameRoutes
 import net.markdrew.biblebowl.server.data.InMemoryCongregationRepository
+import net.markdrew.biblebowl.server.data.InMemoryGameRepository
+import net.markdrew.biblebowl.server.data.PostgresGameRepository
 import net.markdrew.biblebowl.server.data.InMemoryPracticeRepository
 import net.markdrew.biblebowl.server.data.InMemoryQuestionRepository
 import net.markdrew.biblebowl.server.data.InMemoryRegistrationRepository
@@ -120,6 +131,7 @@ fun main() {
     val congregations = db?.let(::PostgresCongregationRepository) ?: InMemoryCongregationRepository()
     val practice = db?.let(::PostgresPracticeRepository) ?: InMemoryPracticeRepository()
     val pins = db?.let(::PostgresPracticePins) ?: InMemoryPracticePins()
+    val games = db?.let { PostgresGameRepository(it) } ?: InMemoryGameRepository()
     val registrations = db?.let { PostgresRegistrationRepository(it, history = practice) }
         ?: InMemoryRegistrationRepository(congregations, history = practice)
     val scores = db?.let(::PostgresScoreRepository) ?: InMemoryScoreRepository()
@@ -152,7 +164,7 @@ fun main() {
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
         module(
             users, questions, esv = esv, study = study, seasons = seasons, pdfCache = pdfCache,
-            congregations = congregations, practice = practice, pins = pins, registrations = registrations,
+            congregations = congregations, practice = practice, pins = pins, games = games, registrations = registrations,
             scores = scores,
             housing = housing,
             tribes = tribes,
@@ -179,6 +191,7 @@ fun Application.module(
     congregations: CongregationRepository = InMemoryCongregationRepository(),
     practice: PracticeRepository = InMemoryPracticeRepository(),
     pins: PracticePins = InMemoryPracticePins(),
+    games: GameRepository = InMemoryGameRepository(),
     registrations: RegistrationRepository = InMemoryRegistrationRepository(congregations, history = practice),
     scores: ScoreRepository = InMemoryScoreRepository(),
     housing: HousingRepository = InMemoryHousingRepository(),
@@ -198,6 +211,7 @@ fun Application.module(
     install(CORS) {
         allowHeader(HttpHeaders.Authorization)
         allowHeader(HttpHeaders.ContentType)
+        allowHeader(PLAYER_KEY_HEADER)
         // Downloads that need a bearer token can't be a plain <a href> — the web app fetches them and
         // saves the blob itself, which means reading the filename the server picked. Response headers
         // are hidden from cross-origin JS unless exposed, and the app is cross-origin from the API
@@ -239,33 +253,35 @@ fun Application.module(
             validate { cred -> cred.subject?.let { JWTPrincipal(cred.payload) } }
         }
     }
+    install(WebSockets) {
+        // Often enough that a phone that has gone is soon noticed, and that nothing between here and there hangs up.
+        pingPeriod = 15.seconds
+        timeout = 15.seconds
+        maxFrameSize = 4_096 // all anyone sends is a token or a key
+    }
     install(RateLimit) {
-        // Both limits key on the original client IP: Fly's proxy terminates the connection, so the
-        // socket address alone would lump all users into one bucket.
-        val clientIp = { call: io.ktor.server.application.ApplicationCall ->
-            call.request.headers["Fly-Client-IP"]
-                ?: call.request.headers[HttpHeaders.XForwardedFor]?.substringBefore(',')?.trim()
-                ?: call.request.origin.remoteHost
-        }
         // Mild per-client limit on the public /generate/* endpoints (each request runs Typst, which is
         // CPU-bound).
         register(GENERATE_RATE_LIMIT) {
             rateLimiter(limit = 10, refillPeriod = 60.seconds)
-            requestKey { call -> clientIp(call) }
+            requestKey { call -> call.clientIp() }
         }
         // /auth/forgot-password sends an outbound email per request.
         register(AUTH_RATE_LIMIT) {
             rateLimiter(limit = 5, refillPeriod = 15.minutes)
-            requestKey { call -> clientIp(call) }
+            requestKey { call -> call.clientIp() }
         }
         // Switching who is practicing accepts the account password, so guessing has to be slow.
         register(PRACTICE_SWITCH_RATE_LIMIT) {
             rateLimiter(limit = 20, refillPeriod = 1.minutes)
-            requestKey { call -> clientIp(call) }
+            requestKey { call -> call.clientIp() }
         }
     }
 
     val retiredPractice = RetiredPractice(practice) { seasons.currentStudySet().simpleName }
+    val catalogs = PracticeCatalogs(questions, clock)
+    val live = LiveGames(games, GameRecords(games, practice, clock), clock, scope = this)
+    launch { live.closeIdleGames() }
     launch { retiredPractice.eraseOncePerDay(clock.texasToday().toEpochDay().toInt()) }
 
     routing {
@@ -291,9 +307,10 @@ fun Application.module(
         (registrations as? PeopleRepository)?.let {
             practicePeopleRoutes(users, seasons, it, practice, pins, jwt, clock)
             practiceRoutes(
-                users, seasons, it, practice, study, PracticeCatalogs(questions, clock), clock,
+                users, seasons, it, practice, study, catalogs, clock,
                 onRequest = retiredPractice::eraseOncePerDay,
             )
+            gameRoutes(users, seasons, it, practice, games, live, study, catalogs, jwt, clock)
         }
         seedRoutes(users, congregations, registrations, seasons)
         housingRoutes(users, seasons, congregations, housing)
@@ -306,6 +323,15 @@ fun Application.module(
 
     warmStudyCache(study, seasons)
 }
+
+/**
+ * The address a request came from. Fly's proxy terminates the connection, so the socket's own address would lump
+ * everyone together.
+ */
+fun ApplicationCall.clientIp(): String =
+    request.headers["Fly-Client-IP"]
+        ?: request.headers[HttpHeaders.XForwardedFor]?.substringBefore(',')?.trim()
+        ?: request.origin.remoteHost
 
 /**
  * When PRIME_CACHE_ON_START is set, indexes the season's [StudyData] in the background so the ESV chapter

@@ -3,6 +3,7 @@ package net.markdrew.biblebowl.server
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -14,6 +15,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.api.AddPracticePersonRequest
@@ -37,6 +39,7 @@ import net.markdrew.biblebowl.server.data.AddMemberResult
 import net.markdrew.biblebowl.server.data.CreateCongregationResult
 import net.markdrew.biblebowl.server.data.DEFAULT_SEASON
 import net.markdrew.biblebowl.server.data.InMemoryCongregationRepository
+import net.markdrew.biblebowl.server.data.InMemoryGameRepository
 import net.markdrew.biblebowl.server.data.InMemoryPracticePins
 import net.markdrew.biblebowl.server.data.InMemoryPracticeRepository
 import net.markdrew.biblebowl.server.data.InMemoryQuestionRepository
@@ -65,12 +68,13 @@ private val passwordHash = Passwords.hash(PASSWORD) // slow on purpose, so once 
 internal class PracticeWorld(
     access: FeatureAccess = FeatureAccess.ON,
     studySet: String = "acts",
+    liveGames: FeatureAccess = FeatureAccess.OFF,
     val clock: MovingClock = MovingClock(Instant.now()),
 ) {
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val season = DEFAULT_SEASON.copy(
         registrationOpensOn = "2000-01-01", registrationClosesOn = "2999-12-31", registrationEnabled = true,
-        practiceAccess = access, studySet = studySet,
+        practiceAccess = access, liveGameAccess = liveGames, studySet = studySet,
     )
     val users = InMemoryUserRepository()
     val seasons = InMemorySeasonRepository(season)
@@ -78,6 +82,7 @@ internal class PracticeWorld(
     val questions = InMemoryQuestionRepository()
     val practice = InMemoryPracticeRepository()
     val pins = InMemoryPracticePins()
+    val games = InMemoryGameRepository()
     val people = InMemoryRegistrationRepository(congregations, history = practice)
     val jwt = JwtService(secret = "test-secret")
     lateinit var http: HttpClient
@@ -159,16 +164,22 @@ internal class MovingClock(var now: Instant) : Clock() {
 /** Runs [test] against a server holding [world]'s stores. */
 internal fun practiceTest(world: PracticeWorld, study: StudyDataService? = null, test: suspend PracticeWorld.() -> Unit) =
     testApplication {
-        application {
-            module(
-                world.users, world.questions, jwt = world.jwt, seasons = world.seasons, congregations = world.congregations,
-                practice = world.practice, pins = world.pins, registrations = world.people, clock = world.clock,
-                study = study?.let(StudyDataRegistry::fixed),
-            )
-        }
-        world.http = createClient {
-            install(ContentNegotiation) { json(world.json) }
-            defaultRequest { contentType(ContentType.Application.Json) }
-        }
+        world.http = serve(world, study)
         world.test()
     }
+
+/** Starts a server holding [world]'s stores, and returns a client for it. */
+internal fun ApplicationTestBuilder.serve(world: PracticeWorld, study: StudyDataService?): HttpClient {
+    application {
+        module(
+            world.users, world.questions, jwt = world.jwt, seasons = world.seasons, congregations = world.congregations,
+            practice = world.practice, pins = world.pins, games = world.games, registrations = world.people, clock = world.clock,
+            study = study?.let(StudyDataRegistry::fixed),
+        )
+    }
+    return createClient {
+        install(ContentNegotiation) { json(world.json) }
+        install(WebSockets)
+        defaultRequest { contentType(ContentType.Application.Json) }
+    }
+}
