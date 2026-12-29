@@ -56,6 +56,7 @@ dependencies {
 
     implementation(libs.logback.classic)
 
+    testImplementation(project(":client")) // the full-class test plays a live game with the apps' own client
     testImplementation(libs.ktor.server.tests)
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.kotlinx.coroutines.test)
