@@ -341,7 +341,8 @@ private class BigScreen(private val container: HTMLElement, private val code: St
 
     private fun showVerses() {
         // They are for reading aloud, so the game waits.
-        if (view.settings.auto && !view.held) send(HostCommand.Hold)
+        // Sent even while another command is on its way, and until it lands: the next question would close the verses.
+        if (view.settings.auto && !view.held) launch { untilItLands { Session.api.commandGame(code, HostCommand.Hold) } }
         verses = openDialog("The verses", "tbb-dialog-stage") { close ->
             val body = child("div", "tbb-passage")
             body.wakingSpinner()
@@ -363,6 +364,13 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                     body.errorLine(e)
                 }
             }
+        }.apply { addEventListener("close", { window.setTimeout({ returnFocusTo("verses") }, 0) }) }
+    }
+
+    /** What had the keyboard may have been drawn again while a dialog was open. */
+    private fun returnFocusTo(id: String) {
+        if (document.activeElement == null || document.activeElement == document.body) {
+            (controls.querySelector("[data-id='$id']") as? HTMLElement)?.focus()
         }
     }
 
@@ -416,13 +424,17 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     /** [byKey] is false for what can't be undone, so that Space, tapped once too often, doesn't erase the podium. */
     private class MainAction(val label: String, val byKey: Boolean, val press: () -> Unit)
 
+    private fun startOver(label: String, command: HostCommand) = MainAction(label, byKey = false) {
+        if (nowMs() - sceneAt > PODIUM_SETTLE_MS) send(command)
+    }
+
+    /** Null once live games are off, since a game can then be finished but not started over. */
+    private fun newGame() = if (Session.liveGamesOpen) startOver("New game", HostCommand.NewGame) else null
+
     /** What the main button does now, and Space and Enter too as a rule, or null when the game goes on by itself. */
     private fun mainAction(): MainAction? {
         fun next(label: String) = MainAction(label, byKey = true) {
             if (nowMs() - sceneAt > SETTLE_MS) send(HostCommand.Next(view.phase, view.asking), again = true)
-        }
-        fun startOver(label: String, command: HostCommand) = MainAction(label, byKey = false) {
-            if (nowMs() - sceneAt > PODIUM_SETTLE_MS) send(command)
         }
         return when (view.phase) {
             GamePhase.LOBBY -> if (view.players.isEmpty()) null else next("Start the game")
@@ -432,7 +444,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             GamePhase.PODIUM -> when {
                 !isPodiumDone -> null
                 view.canReplay -> startOver("Replay the missed ones", HostCommand.Replay)
-                else -> startOver("New game", HostCommand.NewGame)
+                else -> newGame()
             }
             GamePhase.SETUP, GamePhase.READING -> null
         }
@@ -466,7 +478,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                 if (view.settings.auto && !view.held) tool("Wait here", "hold") { send(HostCommand.Hold) }
                 tool("Show the verses", "verses") { showVerses() }
             }
-            if (view.phase == GamePhase.PODIUM && isPodiumDone && view.canReplay) tool("New game", "new") { send(HostCommand.NewGame) }
+            if (view.phase == GamePhase.PODIUM && isPodiumDone && view.canReplay) newGame()?.let { tool(it.label, "new", it.press) }
             if (document.asDynamic().fullscreenEnabled == true) {
                 val isFull = document.asDynamic().fullscreenElement != null
                 tool(if (isFull) "Leave full screen" else "Full screen", "full") {

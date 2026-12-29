@@ -231,6 +231,7 @@ fun Route.gameRoutes(
         post("/games/{code}/host") {
             val user = host(openGame = true) ?: return@post
             val command = call.receive<HostCommand>()
+            if (command == HostCommand.NewGame && host() == null) return@post
             if (command is HostCommand.Swap) {
                 val state = call.lookAs(user)?.state ?: return@post call.refuse(gameOver)
                 val catalog = catalog(state.set()) ?: return@post

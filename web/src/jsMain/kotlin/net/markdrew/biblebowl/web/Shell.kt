@@ -323,8 +323,7 @@ object Shell {
             // Anyone may join: the server knows whether a game is open.
             Routes.PLAY -> if (Session.booted) PlayScreen.render(container, currentParams()["code"]) else container.wakingSpinner()
             Routes.HOST -> hosting(container) { HostScreen.render(container) }
-            // Whatever the setting: a game that is open when it goes off can be finished.
-            Routes.HOST_GAME -> if (Session.booted) signedIn(container) { HostGameScreen.render(container) } else container.wakingSpinner()
+            Routes.HOST_GAME -> hosting(container) { HostGameScreen.render(container) }
             Routes.QUESTIONS_NEW -> gated(container, Permission.QUESTION_SUBMIT) {
                 ContributeScreen.render(container)
             }
@@ -415,12 +414,14 @@ object Shell {
     /** Hosting a live game: open this season, and for a signed-in account. */
     private fun hosting(container: HTMLElement, render: () -> Unit) {
         if (!Session.booted) return container.wakingSpinner()
-        if (!Session.knowsSeason) {
+        // A saved sign-in that is still there wasn't refused; the server just couldn't be asked about it.
+        if (!Session.knowsSeason || (Session.user == null && Session.savedToken != null)) {
             container.child("p", text = "The server didn't answer. It may still be waking up.")
             container.child("button", "btn btn-primary", "Try again") { onClick { window.location.reload() } }
             return
         }
-        feature(container, Session.liveGamesOpen) { signedIn(container, render) }
+        // Whatever the setting, a host can finish a game that was open when it went off. The server knows who has one.
+        feature(container, Session.liveGamesOpen || Session.user != null) { signedIn(container, render) }
     }
 
     /** Draws the current page again, for a screen that found the session has changed under it. */

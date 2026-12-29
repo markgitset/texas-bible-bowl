@@ -59,12 +59,13 @@ object PlayScreen {
 
     // --- joining ---------------------------------------------------------------------
 
-    private fun askCode(page: HTMLElement, problem: String? = null, typed: String = "") {
+    /** [keepsCode] when a try that failed may work later, so that loading the page again is another try. */
+    private fun askCode(page: HTMLElement, problem: String? = null, typed: String = "", keepsCode: Boolean = false) {
         page.className = "tbb-play"
         page.clear()
         Shell.showSiteMenus()
         // Or a phone that loads the page again would go back to asking about an old game.
-        Shell.replaceParams(emptyList())
+        if (!keepsCode) Shell.replaceParams(emptyList())
         page.child("h1", "page-title", "Join a game")
         page.child("form") {
             child("label", "form-label", "Game code, from the big screen") { setAttribute("for", "game-code") }
@@ -100,11 +101,11 @@ object PlayScreen {
                 val door = Session.api.gameDoor(code)
                 val people = peopleHere()
                 // Someone who is in the game already may have come to this device from another.
-                if (door.locked && people.isEmpty()) askCode(page, LOCKED, code) else JoinForm(page, code, people).draw()
+                if (door.locked && people.isEmpty()) askCode(page, LOCKED, code, keepsCode = true) else JoinForm(page, code, people).draw()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                askCode(page, friendlyError(e), code)
+                askCode(page, friendlyError(e), code, keepsCode = (e as? ApiException)?.errorCode != "no_such_game")
             }
         }
     }
