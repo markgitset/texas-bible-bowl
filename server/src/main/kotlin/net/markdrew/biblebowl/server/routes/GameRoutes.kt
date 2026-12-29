@@ -18,6 +18,7 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
@@ -98,6 +99,9 @@ import kotlin.random.Random
 
 /** How long a live connection may take to say who it is. */
 private const val FIRST_MESSAGE_MS = 5_000L
+
+/** How often a live connection says something, if only an empty message. */
+private const val STILL_HERE_MS = 5_000L
 
 private val KEY_LENGTHS = 16..100
 
@@ -406,6 +410,14 @@ private suspend inline fun <reified V : Any> DefaultWebSocketServerSession.show(
             .collect { send(Frame.Text(json.encodeToString(it))) }
         close(CloseReason(LiveClose.GONE, gameOver.message))
     }
+    // A phone that loses its connection often isn't told. Hearing nothing at all is how it knows.
+    val stillHere = launch {
+        while (true) {
+            delay(STILL_HERE_MS)
+            send(Frame.Text(""))
+        }
+    }
     for (frame in incoming) Unit // nothing more is expected; this ends when they go
     sending.cancel()
+    stillHere.cancel()
 }

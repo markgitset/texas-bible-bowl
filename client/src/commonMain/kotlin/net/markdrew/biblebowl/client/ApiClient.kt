@@ -2,6 +2,8 @@ package net.markdrew.biblebowl.client
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
+import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -20,6 +22,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.escapeIfNeeded
 import io.ktor.http.isSuccess
+import io.ktor.websocket.Frame
+import io.ktor.websocket.readText
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.api.AddCabinAssignmentRequest
 import net.markdrew.biblebowl.api.AddPracticePersonRequest
@@ -41,13 +47,20 @@ import net.markdrew.biblebowl.api.EnrollContestantRequest
 import net.markdrew.biblebowl.api.FindVerseQuestionDto
 import net.markdrew.biblebowl.api.FindVerseRunRequest
 import net.markdrew.biblebowl.api.ForgotPasswordRequest
+import net.markdrew.biblebowl.api.GameAnswerRequest
+import net.markdrew.biblebowl.api.GameDoorDto
+import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.GradingSheetResponse
 import net.markdrew.biblebowl.api.HeadingDto
 import net.markdrew.biblebowl.api.HeadingSize
+import net.markdrew.biblebowl.api.HostCommand
+import net.markdrew.biblebowl.api.HostHomeDto
+import net.markdrew.biblebowl.api.HostViewDto
 import net.markdrew.biblebowl.api.HousingResponse
 import net.markdrew.biblebowl.api.ImportScoresReport
 import net.markdrew.biblebowl.api.ImportScoresRequest
 import net.markdrew.biblebowl.api.IndexEntryDto
+import net.markdrew.biblebowl.api.JoinRequest
 import net.markdrew.biblebowl.api.LoginRequest
 import net.markdrew.biblebowl.api.MergePeopleRequest
 import net.markdrew.biblebowl.api.MergePeopleResponse
@@ -55,10 +68,13 @@ import net.markdrew.biblebowl.api.ModerateQuestionRequest
 import net.markdrew.biblebowl.api.MyPeopleResponse
 import net.markdrew.biblebowl.api.MyRegistrationResponse
 import net.markdrew.biblebowl.api.MyScoresResponse
+import net.markdrew.biblebowl.api.PLAYER_KEY_HEADER
+import net.markdrew.biblebowl.api.PRACTICE_DEVICE_PERSON
+import net.markdrew.biblebowl.api.PassageDto
 import net.markdrew.biblebowl.api.PeopleSearchResponse
 import net.markdrew.biblebowl.api.PersonRelation
 import net.markdrew.biblebowl.api.PersonWithParticipationsDto
-import net.markdrew.biblebowl.api.PRACTICE_DEVICE_PERSON
+import net.markdrew.biblebowl.api.PlayerViewDto
 import net.markdrew.biblebowl.api.PracticeAnswerRequest
 import net.markdrew.biblebowl.api.PracticeAnswerResponse
 import net.markdrew.biblebowl.api.PracticeDeviceResponse
@@ -119,6 +135,9 @@ expect fun createHttpClient(): HttpClient
  * first request after idle waits out a JVM cold start (+ Postgres connect) that can take ~10-15s.
  */
 internal const val BACKEND_REQUEST_TIMEOUT_MS: Long = 30_000L
+
+/** The server says something at least every five seconds, so this long without a word means that the connection is gone. */
+private const val LIVE_WAIT_MS = 12_000L
 
 /**
  * The backend base URL for this platform. Web reads it from a `window.TBB_BACKEND_URL` global (injected
@@ -1110,6 +1129,85 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
             authorizePractice(); contentType(ContentType.Application.Json); setBody(req)
         }.bodyOrThrow()
 
+    // --- Live games ---------------------------------------------------------------------------------
+
+    suspend fun hostHome(): HostHomeDto = client.get("$baseUrl/games/mine") { authorize() }.bodyOrThrow()
+
+    /** Opens a game with questions chosen for [settings]. */
+    suspend fun createGame(settings: GameSettingsDto): HostViewDto =
+        client.post("$baseUrl/games") {
+            authorize(); contentType(ContentType.Application.Json); setBody(settings)
+        }.bodyOrThrow()
+
+    /** Before the game starts: other [settings], with questions chosen again. */
+    suspend fun changeGame(code: String, settings: GameSettingsDto): HostViewDto =
+        client.put("${gameUrl(code)}/settings") {
+            authorize(); contentType(ContentType.Application.Json); setBody(settings)
+        }.bodyOrThrow()
+
+    suspend fun commandGame(code: String, command: HostCommand) {
+        client.post("${gameUrl(code)}/host") {
+            authorize(); contentType(ContentType.Application.Json); setBody<HostCommand>(command)
+        }.bodyOrThrow<Unit>()
+    }
+
+    /** The verses around the answer on screen. */
+    suspend fun gamePassage(code: String): PassageDto = client.get("${gameUrl(code)}/passage") { authorize() }.bodyOrThrow()
+
+    /** Ends the game and erases it. */
+    suspend fun closeGame(code: String) {
+        client.delete(gameUrl(code)) { authorize() }.bodyOrThrow<Unit>()
+    }
+
+    /** Whether [code] is an open game. */
+    suspend fun gameDoor(code: String): GameDoorDto = client.get(gameUrl(code)).bodyOrThrow()
+
+    /** Safe to send again. A guest sends no token, so an old one can't keep them out. */
+    suspend fun joinGame(code: String, req: JoinRequest): PlayerViewDto =
+        client.post("${gameUrl(code)}/players") {
+            if (req.members.any { it.personId != null }) authorizePractice()
+            contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow()
+
+    /** Safe to send again: the first answer stands. */
+    suspend fun answerGame(code: String, key: String, req: GameAnswerRequest) {
+        client.post("${gameUrl(code)}/answers") {
+            header(PLAYER_KEY_HEADER, key); contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow<Unit>()
+    }
+
+    /** What the big screen shows. */
+    fun hostView(code: String): LiveView<HostViewDto> = LiveView(
+        connect = { onView -> connect("${gameUrl(code)}/host/live", token.orEmpty(), onView) },
+        poll = { client.get("${gameUrl(code)}/host") { authorize(); askQuickly() }.bodyOrThrow() },
+    )
+
+    /** What the device that joined with [key] shows. */
+    fun playerView(code: String, key: String): LiveView<PlayerViewDto> = LiveView(
+        connect = { onView -> connect("${gameUrl(code)}/player/live", key, onView) },
+        poll = { client.get("${gameUrl(code)}/player") { header(PLAYER_KEY_HEADER, key); askQuickly() }.bodyOrThrow() },
+    )
+
+    private fun gameUrl(code: String): String = "$baseUrl/games/$code"
+
+    /** Something newer is worth more than an answer that takes this long. */
+    private fun HttpRequestBuilder.askQuickly() = timeout { requestTimeoutMillis = LIVE_WAIT_MS }
+
+    /** Shows views from the live connection at [url] until it ends, or goes quiet for longer than a working one ever is. */
+    private suspend inline fun <reified V> connect(url: String, first: String, onView: (V) -> Unit) {
+        val session = withTimeoutOrNull(LIVE_WAIT_MS) { client.webSocketSession(url.replaceFirst("http", "ws")) } ?: return
+        try {
+            session.send(Frame.Text(first))
+            while (true) {
+                val next = withTimeoutOrNull(LIVE_WAIT_MS) { session.incoming.receiveCatching().getOrNull() } ?: return
+                val text = (next as? Frame.Text)?.readText().orEmpty()
+                if (text.isNotEmpty()) onView(liveJson.decodeFromString(text))
+            }
+        } finally {
+            session.cancel()
+        }
+    }
+
     /**
      * Returns the response body decoded as [T], or throws [ApiException] with the server's error message on
      * a non-2xx status. Without this the client would try to deserialize an [ApiError] body as [T] and
@@ -1128,6 +1226,7 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
 
     companion object {
         private val errorJson = Json { ignoreUnknownKeys = true }
+        private val liveJson = Json { ignoreUnknownKeys = true }
 
         // Local dev default; the web build points at the deployed Cloud Run URL at build time.
         const val DEFAULT_BASE_URL = "http://localhost:8080"

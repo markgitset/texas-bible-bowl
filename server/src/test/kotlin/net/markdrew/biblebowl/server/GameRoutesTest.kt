@@ -133,11 +133,14 @@ class GameRoutesTest {
         /** The first view from now on that [isIt]. */
         suspend inline fun <reified T> until(crossinline isIt: (T) -> Boolean): T = withTimeout(10_000) {
             while (true) {
-                val view = world.json.decodeFromString<T>((session.incoming.receive() as Frame.Text).readText())
+                val text = hear().ifEmpty { null } ?: continue
+                val view = world.json.decodeFromString<T>(text)
                 if (isIt(view)) return@withTimeout view
             }
             @Suppress("UNREACHABLE_CODE") error("never")
         }
+
+        suspend fun hear(): String = (session.incoming.receive() as Frame.Text).readText()
 
         suspend fun closedBecause(): Short? = withTimeout(10_000) {
             for (frame in session.incoming) Unit
@@ -420,6 +423,15 @@ class GameRoutesTest {
     fun aConnectionThatSaysNothingIsClosed() = gameTest {
         openLobby()
         assertEquals(LiveClose.REFUSED, live("player", first = null).closedBecause())
+    }
+
+    @Test
+    fun aQuietConnectionSaysThatItIsStillThere() = gameTest {
+        openLobby()
+        join("Ann")
+        val ann = playerLive("Ann")
+        ann.until<PlayerViewDto> { true }
+        withTimeout(7_000) { assertEquals("", ann.hear()) }
     }
 
     @Test
