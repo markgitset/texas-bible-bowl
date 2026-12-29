@@ -89,6 +89,9 @@ enum class AnswerOutcome {
     NO_QUESTION,
 }
 
+/** One answer in a live game. */
+class GameResultLine(val itemKey: String, val questionKey: String, val correct: Boolean, val elapsedMs: Long)
+
 /** [completedDays] is every day the person has finished a review for that book, once this session is finished. */
 class AnswerResult(val outcome: AnswerOutcome, val completedDays: Set<Int>? = null)
 
@@ -131,6 +134,24 @@ interface PracticeRepository : PersonHistory {
         division: Division?,
         today: Int,
     ): AnswerResult
+    /**
+     * Records an answer from a live game: the person's memory moves as it would in a review as of [today], and with
+     * [countInTotals] the question's totals do too. False, changing nothing, when there's no such person any more.
+     */
+    fun recordGameAnswer(
+        personId: String,
+        studySet: String,
+        line: GameResultLine,
+        division: Division?,
+        today: Int,
+        countInTotals: Boolean,
+    ): Boolean
+
+    /** The percentage of a live game's questions this person is expected to get right; null before their first. */
+    fun expectedShare(personId: String): Int?
+    /** Kept from one season to the next. False when there's no such person any more. */
+    fun setExpectedShare(personId: String, share: Int): Boolean
+
     /** The days with a finished daily review. */
     fun completedDays(personId: String, studySet: String): Set<Int>
 
@@ -176,6 +197,7 @@ class InMemoryPracticeRepository : PracticeRepository {
     private val runs = linkedMapOf<String, Pair<Owner, VerseRun>>()
     private val stats = mutableMapOf<StatsKey, QuestionTotals>()
     private val devices = mutableMapOf<String, PracticeDevice>()
+    private val shares = mutableMapOf<String, Int>()
 
     override fun addDevice(userId: String, personId: String): String = synchronized(lock) {
         UUID.randomUUID().toString().also { devices[it] = PracticeDevice(userId, personId) }
@@ -241,15 +263,39 @@ class InMemoryPracticeRepository : PracticeRepository {
         val answers = session.answers + (index to session.answers[index].orEmpty() + correct)
         val completed = answers.size == session.questions.size
         sessions[sessionId] = session.copy(answers = answers, completed = completed)
-        var firstEver = false
-        if (attempt == 0) {
-            val memory = memories.getOrPut(session.owner) { mutableMapOf() }
-            val before = memory[question.itemKey]
-            firstEver = before == null
-            memory[question.itemKey] = before.afterAnswer(correct, today)
-        }
+        val firstEver = attempt == 0 && remember(session.owner, question.itemKey, correct, today)
         addToTotals(session.studySet, question.questionKey, division, correct, elapsedMs, firstEver)
         AnswerResult(AnswerOutcome.RECORDED, daysOnceDone(completed))
+    }
+
+    override fun recordGameAnswer(
+        personId: String,
+        studySet: String,
+        line: GameResultLine,
+        division: Division?,
+        today: Int,
+        countInTotals: Boolean,
+    ): Boolean = synchronized(lock) {
+        val owner = Owner(personId, studySet)
+        settings.getOrPut(owner) { Settings() }
+        val firstEver = remember(owner, line.itemKey, line.correct, today)
+        if (countInTotals) addToTotals(studySet, line.questionKey, division, line.correct, line.elapsedMs, firstEver)
+        true
+    }
+
+    override fun expectedShare(personId: String): Int? = synchronized(lock) { shares[personId] }
+
+    override fun setExpectedShare(personId: String, share: Int): Boolean = synchronized(lock) {
+        shares[personId] = share
+        true
+    }
+
+    /** Updates what the person knows of [key]. True when they had never answered it before. */
+    private fun remember(owner: Owner, key: String, correct: Boolean, today: Int): Boolean {
+        val memory = memories.getOrPut(owner) { mutableMapOf() }
+        val before = memory[key]
+        memory[key] = before.afterAnswer(correct, today)
+        return before == null
     }
 
     private fun addToTotals(studySet: String, key: String, division: Division?, correct: Boolean, ms: Long, first: Boolean) {
@@ -298,9 +344,14 @@ class InMemoryPracticeRepository : PracticeRepository {
         expired.map { it.personId }.distinct().size
     }
 
-    override fun hasHistory(personId: String): Boolean = synchronized(lock) { settings.keys.any { it.personId == personId } }
+    override fun hasHistory(personId: String): Boolean = synchronized(lock) {
+        personId in shares || settings.keys.any { it.personId == personId }
+    }
 
-    override fun erase(personId: String): Unit = synchronized(lock) { eraseWhere { it.personId == personId } }
+    override fun erase(personId: String): Unit = synchronized(lock) {
+        shares.remove(personId)
+        eraseWhere { it.personId == personId }
+    }
 
     private fun eraseWhere(gone: (Owner) -> Boolean) {
         settings.keys.removeAll(gone)
@@ -329,6 +380,7 @@ class InMemoryPracticeRepository : PracticeRepository {
         }
         runs.replaceAll { _, (owner, run) -> (if (owner.personId == mergeId) owner.kept() else owner) to run }
         devices.replaceAll { _, device -> if (device.personId == mergeId) device.copy(personId = keepId) else device }
+        shares.remove(mergeId)?.let { shares.putIfAbsent(keepId, it) }
         eraseWhere { it.personId == mergeId }
     }
 }

@@ -29,6 +29,7 @@ import net.markdrew.biblebowl.api.StudyMaterialType
 import net.markdrew.biblebowl.api.StudySection
 import net.markdrew.biblebowl.api.SubmitQuestionRequest
 import net.markdrew.biblebowl.api.UpsertStudyMaterialRequest
+import net.markdrew.biblebowl.server.data.GameResultLine
 import net.markdrew.biblebowl.server.data.PracticeRepository
 import net.markdrew.biblebowl.server.data.PracticeSession
 import net.markdrew.biblebowl.server.data.QuestionScope
@@ -128,6 +129,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -556,6 +558,15 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
             slow.closeAccount(second, people)
             assertEquals(emptyList(), people.searchPeople("Sam"))
         }
+    }
+
+    @Test
+    fun aGameAnswerForSomeoneWhoIsGoneIsSkipped() {
+        val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
+        val line = GameResultLine("item1", "question1", correct = false, elapsedMs = 1000)
+        assertFalse(stores.practice.recordGameAnswer("nobody", "acts", line, null, today = 500, countInTotals = true))
+        assertFalse(stores.practice.setExpectedShare("nobody", 60))
+        assertEquals(emptyList(), stores.practice.questionTotals("acts"))
     }
 
     @Test

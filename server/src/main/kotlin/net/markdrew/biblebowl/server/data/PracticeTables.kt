@@ -52,6 +52,13 @@ object PracticeDevicesTable : Table("practice_devices") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/** `V10__live_games.sql` explains it. */
+object GameSharesTable : Table("game_shares") {
+    val personId = varchar("person_id", 36).references(PeopleTable.id)
+    val share = integer("share")
+    override val primaryKey = PrimaryKey(personId)
+}
+
 object QuestionStatsTable : Table("question_stats") {
     val studySet = varchar("study_set", 64)
     val questionKey = text("question_key")

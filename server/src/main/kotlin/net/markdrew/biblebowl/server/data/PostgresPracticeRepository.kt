@@ -156,21 +156,52 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
             it[PracticeSessionsTable.answers] = json.encodeToString(answers)
             it[completed] = isCompleted
         }
-        val firstEver = attempt == 0 && remember(session, question.itemKey, correct, today)
+        val firstEver = attempt == 0 && remember(personId, session.studySet, question.itemKey, correct, today)
         addToTotals(session.studySet, question.questionKey, division, correct, elapsedMs, firstEver)
         AnswerResult(AnswerOutcome.RECORDED, daysOnceDone(isCompleted))
     }
 
-    /** Updates what [session]'s person knows of [key]. True when they had never answered it before. */
-    private fun remember(session: PracticeSession, key: String, correct: Boolean, today: Int): Boolean {
+    override fun recordGameAnswer(
+        personId: String,
+        studySet: String,
+        line: GameResultLine,
+        division: Division?,
+        today: Int,
+        countInTotals: Boolean,
+    ): Boolean = transaction(db) {
+        if (!lockPerson(personId)) return@transaction false
+        ensureSettings(personId, studySet)
+        val firstEver = remember(personId, studySet, line.itemKey, line.correct, today)
+        if (countInTotals) addToTotals(studySet, line.questionKey, division, line.correct, line.elapsedMs, firstEver)
+        true
+    }
+
+    override fun expectedShare(personId: String): Int? = transaction(db) {
+        GameSharesTable.selectAll().where { GameSharesTable.personId eq personId }.singleOrNull()?.get(GameSharesTable.share)
+    }
+
+    override fun setExpectedShare(personId: String, share: Int): Boolean = transaction(db) {
+        if (!lockPerson(personId)) return@transaction false
+        GameSharesTable.upsert {
+            it[GameSharesTable.personId] = personId
+            it[GameSharesTable.share] = share
+        }
+        true
+    }
+
+    /** False when there's no such person any more. */
+    private fun lockPerson(personId: String): Boolean = lockPeople(personId) == 1
+
+    /** Updates what the person knows of [key]. True when they had never answered it before. */
+    private fun remember(person: String, set: String, key: String, correct: Boolean, today: Int): Boolean {
         val before = PracticeMemoryTable.selectAll().where {
-            (PracticeMemoryTable.personId eq session.personId) and (PracticeMemoryTable.studySet eq session.studySet) and
+            (PracticeMemoryTable.personId eq person) and (PracticeMemoryTable.studySet eq set) and
                 (PracticeMemoryTable.itemKey eq key)
         }.singleOrNull()?.toMemoryState()
         val after = before.afterAnswer(correct, today)
         PracticeMemoryTable.upsert {
-            it[personId] = session.personId
-            it[studySet] = session.studySet
+            it[personId] = person
+            it[studySet] = set
             it[itemKey] = key
             it[level] = after.level
             it[dueDay] = after.dueDay
@@ -281,12 +312,13 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
     }
 
     override fun hasHistory(personId: String): Boolean = transaction(db) {
-        PracticeSettingsTable.selectAll().where { PracticeSettingsTable.personId eq personId }.any()
+        PracticeSettingsTable.selectAll().where { PracticeSettingsTable.personId eq personId }.any() || expectedShare(personId) != null
     }
 
     override fun erase(personId: String): Unit = transaction(db) {
         lockPeople(personId)
         studySetsOf(personId).forEach { erase(personId, it) }
+        GameSharesTable.deleteWhere { GameSharesTable.personId eq personId }
     }
 
     private fun studySetsOf(person: String): List<String> = PracticeSettingsTable.select(PracticeSettingsTable.studySet)
@@ -318,6 +350,8 @@ class PostgresPracticeRepository(private val db: Database) : PracticeRepository 
     override fun merge(keepId: String, mergeId: String): Unit = transaction(db) {
         lockPeople(keepId, mergeId)
         PracticeDevicesTable.update({ PracticeDevicesTable.personId eq mergeId }) { it[personId] = keepId }
+        expectedShare(mergeId)?.let { if (expectedShare(keepId) == null) setExpectedShare(keepId, it) }
+        GameSharesTable.deleteWhere { personId eq mergeId }
         for (set in studySetsOf(mergeId)) {
             mergeSettings(keepId, mergeId, set)
             mergeMemory(keepId, mergeId, set)

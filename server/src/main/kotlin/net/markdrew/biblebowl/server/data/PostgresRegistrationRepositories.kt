@@ -1215,9 +1215,8 @@ class PostgresRegistrationRepository(
 
 /**
  * Locks these people until the current transaction ends, always in the same order so that two callers can't each hold
- * one the other needs. Unknown ids are ignored.
+ * one the other needs. Unknown ids are ignored. Returns how many were found.
  */
-internal fun lockPeople(vararg personIds: String) {
+internal fun lockPeople(vararg personIds: String): Int =
     PeopleTable.select(PeopleTable.id).where { PeopleTable.id inList personIds.toList() }
-        .orderBy(PeopleTable.id).forUpdate().toList()
-}
+        .orderBy(PeopleTable.id).forUpdate().toList().size
