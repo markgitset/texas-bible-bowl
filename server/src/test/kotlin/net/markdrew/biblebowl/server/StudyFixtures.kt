@@ -8,8 +8,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.headersOf
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.model.Book
-import net.markdrew.biblebowl.model.ChapterRef
+import net.markdrew.biblebowl.model.FULL_BOOK_FORMAT
 import net.markdrew.biblebowl.model.StudySet
+import net.markdrew.biblebowl.model.VerseRef
 import net.markdrew.biblebowl.server.esv.EsvPassageService
 import net.markdrew.biblebowl.server.esv.InMemoryEsvCache
 import net.markdrew.biblebowl.server.study.StudyDataService
@@ -22,9 +23,15 @@ import kotlin.time.Duration.Companion.milliseconds
 internal class InventedChapter(vararg val sections: Pair<String, List<String>>)
 
 /** A study service over invented chapters 1, 2, 3… of Acts, in the format the ESV sends. */
-internal fun inventedStudyService(simpleName: String, vararg chapters: InventedChapter): StudyDataService {
-    val texts = chapters.withIndex().associate { (index, chapter) ->
-        val verses = ChapterRef(Book.ACT, index + 1).verseRange()
+internal fun inventedStudyService(simpleName: String, vararg chapters: InventedChapter): StudyDataService =
+    inventedStudyService(
+        StudySet("Acts 1-${chapters.size}", simpleName, Book.ACT.chapterRange(1, chapters.size)), chapters.toList(),
+    )
+
+/** The same for the chapters of any [studySet], one of [chapters] for each. */
+internal fun inventedStudyService(studySet: StudySet, chapters: List<InventedChapter>): StudyDataService {
+    val texts = studySet.chapterRefs.zip(chapters).associate { (ref, chapter) ->
+        val verses = ref.verseRange()
         var number = 0
         "${verses.start.absoluteVerse}-${verses.endInclusive.absoluteVerse}" to
             chapter.sections.joinToString("\n\n") { (title, texts) ->
@@ -33,10 +40,10 @@ internal fun inventedStudyService(simpleName: String, vararg chapters: InventedC
     }
     val client = HttpClient(MockEngine { request ->
         val query = request.url.parameters["q"].orEmpty()
-        val chapter = query.substring(4, 7).toInt()
         val text = Json.encodeToString(texts.getValue(query))
+        val chapter = VerseRef.fromAbsoluteVerseNum(query.substringBefore('-').toInt()).chapterRef
         respond(
-            """{"query": "$query", "canonical": "Acts $chapter", "passages": [$text]}""",
+            """{"query": "$query", "canonical": "${chapter.format(FULL_BOOK_FORMAT)}", "passages": [$text]}""",
             headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
         )
     })
@@ -45,6 +52,6 @@ internal fun inventedStudyService(simpleName: String, vararg chapters: InventedC
             client, InMemoryEsvCache(), token = "test-esv-token", baseUrl = "https://fake.esv",
             minFetchInterval = 0.milliseconds, // the wait between chapters is for the real ESV
         ),
-        studySet = StudySet("Acts 1-${chapters.size}", simpleName, Book.ACT.chapterRange(1, chapters.size)),
+        studySet = studySet,
     )
 }
