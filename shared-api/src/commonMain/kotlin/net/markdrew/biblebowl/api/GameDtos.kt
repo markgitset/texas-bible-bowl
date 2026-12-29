@@ -27,3 +27,7 @@ data class GameSettingsDto(
     /** Moves on from each answer by itself. */
     val auto: Boolean = false,
 )
+
+/** A head start the host gives by hand. */
+@Serializable
+enum class HeadStartSize { NONE, SMALL, MEDIUM, LARGE }
