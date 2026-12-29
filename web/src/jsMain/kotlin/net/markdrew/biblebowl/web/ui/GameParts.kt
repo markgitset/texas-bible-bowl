@@ -85,12 +85,9 @@ fun HTMLElement.fitText(largest: Double, smallest: Double) {
 fun openDialog(label: String, classes: String = "", fill: HTMLElement.(close: () -> Unit) -> Unit): HTMLElement {
     // On the full-screen element if there is one, or it would be behind it.
     val parent = document.asDynamic().fullscreenElement as? HTMLElement ?: document.body!!
-    return parent.child("dialog", "tbb-dialog $classes") {
-        setAttribute("aria-label", label)
-        val dialog = this
-        addEventListener("close", { dialog.remove() })
-        parent.appendChild(dialog)
-        fill { dialog.asDynamic().close() }
-        asDynamic().showModal()
-    }
+    val dialog = parent.child("dialog", "tbb-dialog $classes") { setAttribute("aria-label", label) }
+    dialog.addEventListener("close", { dialog.remove() })
+    dialog.fill { dialog.asDynamic().close() }
+    dialog.asDynamic().showModal() // only once it's on the page, since moving it would close it
+    return dialog
 }

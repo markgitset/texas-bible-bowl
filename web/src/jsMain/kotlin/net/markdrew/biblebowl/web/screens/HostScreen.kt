@@ -1,0 +1,355 @@
+package net.markdrew.biblebowl.web.screens
+
+import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
+import net.markdrew.biblebowl.api.GAME_SECONDS
+import net.markdrew.biblebowl.api.GameKindDto
+import net.markdrew.biblebowl.api.GamePhase
+import net.markdrew.biblebowl.api.GameSettingsDto
+import net.markdrew.biblebowl.api.HostCommand
+import net.markdrew.biblebowl.api.HostHomeDto
+import net.markdrew.biblebowl.api.HostViewDto
+import net.markdrew.biblebowl.api.MAX_GAME_QUESTIONS
+import net.markdrew.biblebowl.api.PracticeKind
+import net.markdrew.biblebowl.api.ReadingDto
+import net.markdrew.biblebowl.api.VerseDto
+import net.markdrew.biblebowl.client.ApiException
+import net.markdrew.biblebowl.client.GameSetup
+import net.markdrew.biblebowl.client.asksWholeChapters
+import net.markdrew.biblebowl.model.bookByCode
+import net.markdrew.biblebowl.web.Routes
+import net.markdrew.biblebowl.web.Session
+import net.markdrew.biblebowl.web.Shell
+import net.markdrew.biblebowl.web.child
+import net.markdrew.biblebowl.web.clear
+import net.markdrew.biblebowl.web.errorLine
+import net.markdrew.biblebowl.web.friendlyError
+import net.markdrew.biblebowl.web.onClick
+import net.markdrew.biblebowl.web.ui.chipRow
+import net.markdrew.biblebowl.web.ui.optionSwitch
+import net.markdrew.biblebowl.web.ui.wakingSpinner
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.HTMLSelectElement
+
+/** Goes to the sign-in form if that is why a host's request failed. True when it did. */
+internal fun wentToSignIn(e: Throwable): Boolean {
+    if ((e as? ApiException)?.status != 401) return false
+    Session.signOut(redraw = false)
+    Shell.redraw()
+    return true
+}
+
+/** Where a live game starts: what it asks about, a look over the questions, and the way back to one already open. */
+object HostScreen {
+
+    fun render(container: HTMLElement) {
+        container.child("h1", "page-title", "Host a live game")
+        val body = container.child("div")
+        load(body)
+    }
+
+    private fun load(body: HTMLElement) {
+        body.clear()
+        body.wakingSpinner()
+        Shell.launchForPage {
+            try {
+                val home = Session.api.hostHome()
+                val open = home.openCode?.let { Session.api.hostLook(it) }
+                body.clear()
+                if (open != null && open.phase != GamePhase.SETUP) openGame(body, open) else Setup(body, home, open).draw()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (wentToSignIn(e)) return@launchForPage
+                body.clear()
+                body.errorLine(e)
+                body.button("Try again", "btn-outline-primary btn-sm") { load(body) }
+            }
+        }
+    }
+
+    private fun openGame(body: HTMLElement, view: HostViewDto) {
+        body.child("div", "card section-card") {
+            child("div", "card-body") {
+                child("h2", "h4 card-title mt-0", "Game ${view.code} is still open")
+                val playing = if (view.players.size == 1) "1 player is" else "${view.players.size} players are"
+                child("p", text = "$playing in it. You can go on with it from this computer, or end it and start another.")
+                child("div", "d-flex flex-wrap gap-2") {
+                    child("a", "btn btn-primary", "Resume") { setAttribute("href", "#${Routes.HOST_GAME}") }
+                    button("End it", "btn-outline-danger") { end(this@child, view.code) { load(body) } }
+                }
+            }
+        }
+    }
+
+    private fun end(row: HTMLElement, code: String, after: () -> Unit) {
+        if (!window.confirm("End this game? Everyone's names and scores will be erased.")) return
+        Shell.launchForPage {
+            try {
+                Session.api.closeGame(code)
+                after()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if ((e as? ApiException)?.errorCode == "game_over") after() else if (!wentToSignIn(e)) row.errorLine(e)
+            }
+        }
+    }
+
+    /** The settings, and the questions chosen by them once the host has asked to see them. */
+    private class Setup(private val body: HTMLElement, home: HostHomeDto, private var game: HostViewDto?) {
+        private val setup = GameSetup(home.chapters)
+        private var settings: GameSettingsDto = game?.settings ?: home.settings ?: setup.firstGame()
+        /** Which kinds have their verses open for changing. */
+        private val changing = mutableSetOf<Int>()
+        /** Settings that the host has been told have too few questions, and may start anyway. */
+        private var knownShort: GameSettingsDto? = null
+        private var showsAnswers = false
+        private var isPreviewed = false
+        private var isBusy = false
+
+        fun draw(problem: String? = null, thenFocus: String? = null) {
+            val scroll = window.scrollY
+            body.clear()
+            game?.players?.size?.takeIf { it > 0 }?.let {
+                body.child("p", "alert alert-info", if (it == 1) "1 player is waiting for the next game." else "$it players are waiting for the next game.")
+            }
+            body.child("div", "card section-card mb-3") {
+                child("div", "card-body") {
+                    child("h2", "h5 card-title mt-0", "This week's reading")
+                    readingPicker("week", settings.reading, wholeChapters = false) {
+                        settings = setup.withReading(settings, it)
+                    }
+                    child("h2", "h5 mt-4", "Ask about")
+                    settings.kinds.forEachIndexed { index, kind -> kindLine(index, kind) }
+                }
+            }
+            body.child("div", "card section-card mb-3") { child("div", "card-body") { howItRuns() } }
+
+            val status = body.child("div") { setAttribute("role", "status") }
+            problem?.let { status.errorLine(it) }
+            shortfall()?.let { status.child("p", "fw-semibold", it) }
+            body.child("div", "d-flex flex-wrap gap-2 mb-4") {
+                button("Preview questions", "btn-outline-primary", id = "preview") {
+                    isPreviewed = true
+                    act { prepare() }
+                }
+                button(if (shortfall() == null) "Start" else "Start with ${game?.total}", "btn-primary px-4", id = "start") { start() }
+                if (game?.players.orEmpty().isNotEmpty()) {
+                    button("End the game", "btn-link text-danger") { end(body, game!!.code) { load(body) } }
+                }
+            }
+            if (isPreviewed) preview()
+            window.scrollTo(0.0, scroll)
+            thenFocus?.let { (body.querySelector("[data-id='$it']") as? HTMLElement)?.focus() }
+        }
+
+        private fun shortfall(): String? {
+            val total = game?.takeIf { it.settings == settings }?.total ?: return null
+            if (total >= settings.questions) return null
+            return if (total == 1) "There is only 1 question about that." else "There are only $total questions about that."
+        }
+
+        private fun HTMLElement.kindLine(index: Int, line: GameKindDto) {
+            fun change(new: GameKindDto) {
+                settings = settings.copy(kinds = settings.kinds.mapIndexed { i, old -> if (i == index) new else old })
+            }
+            child("div", "border-top py-2") {
+                child("div", "d-flex flex-wrap align-items-center column-gap-3") {
+                    child("div", "form-check mb-0 flex-grow-1") {
+                        val box = child("input", "form-check-input") as HTMLInputElement
+                        box.type = "checkbox"
+                        box.id = "kind-$index"
+                        box.setAttribute("data-id", "kind-$index")
+                        box.checked = line.on
+                        box.addEventListener("change", { change(line.copy(on = box.checked)); draw(thenFocus = "kind-$index") })
+                        child("label", "form-check-label", line.kind.gameLabel) { setAttribute("for", box.id) }
+                    }
+                    child("span", if (line.on) "" else "text-muted", setup.label(line.reading))
+                    button(if (index in changing) "Done" else "Change", "btn-link btn-sm p-0", id = "change-$index") {
+                        if (!changing.remove(index)) changing += index
+                        draw(thenFocus = "change-$index")
+                    }
+                }
+                if (index in changing) {
+                    child("div", "mt-2") {
+                        readingPicker("kind-$index", line.reading, line.kind.asksWholeChapters) { change(line.copy(reading = it)) }
+                    }
+                }
+            }
+        }
+
+        /** From one verse to another, or one chapter to another. */
+        private fun HTMLElement.readingPicker(id: String, reading: ReadingDto, wholeChapters: Boolean, onChange: (ReadingDto) -> Unit) {
+            fun HTMLElement.pick(end: String, at: VerseDto, change: (VerseDto) -> ReadingDto) {
+                child("div", "d-flex align-items-center gap-1") {
+                    fun picked(which: String, verse: VerseDto) {
+                        onChange(change(verse))
+                        draw(thenFocus = "$id-$end-$which")
+                    }
+                    child("span", "me-1", if (end == "from") "From" else "to")
+                    select("$id-$end-chapter", "Chapter it ${if (end == "from") "begins" else "ends"} in", setup.chapters.map { it.chapterLabel() }, setup.chapters.indexOf(setup.lastVerse(at))) {
+                        // A new chapter begins at its beginning and ends at its end.
+                        picked("chapter", setup.chapters[it].let { last -> if (end == "from") last.copy(verse = 1) else last })
+                    }
+                    if (!wholeChapters) {
+                        append(":")
+                        select("$id-$end-verse", "Verse it ${if (end == "from") "begins" else "ends"} at", (1..setup.lastVerse(at).verse).map { "$it" }, at.verse - 1) {
+                            picked("verse", at.copy(verse = it + 1))
+                        }
+                    }
+                }
+            }
+            child("div", "d-flex flex-wrap align-items-center gap-2") {
+                pick("from", reading.from) { setup.startingAt(reading, it) }
+                pick("to", reading.to) { setup.endingAt(reading, it) }
+            }
+        }
+
+        private fun VerseDto.chapterLabel() = "${bookByCode(bookCode)?.briefName ?: bookCode} $chapter"
+
+        private fun HTMLElement.select(id: String, label: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+            val select = child("select", "form-select w-auto") {
+                setAttribute("aria-label", label)
+                setAttribute("data-id", id)
+                options.forEach { child("option", text = it) }
+            } as HTMLSelectElement
+            select.selectedIndex = selected
+            select.addEventListener("change", { onPick(select.selectedIndex) })
+        }
+
+        private fun HTMLElement.howItRuns() {
+            child("div", "d-flex align-items-center gap-2 mb-3") {
+                child("label", text = "Questions") { setAttribute("for", "game-questions") }
+                val input = child("input", "form-control") as HTMLInputElement
+                input.id = "game-questions"
+                input.type = "number"
+                input.min = "1"
+                input.max = "$MAX_GAME_QUESTIONS"
+                input.style.width = "5.5rem"
+                input.value = "${settings.questions}"
+                input.addEventListener("change", {
+                    settings = settings.copy(questions = (input.value.toIntOrNull() ?: settings.questions).coerceIn(1, MAX_GAME_QUESTIONS))
+                    draw()
+                })
+            }
+            child("div", "mb-1", "Time to answer")
+            chipRow(GAME_SECONDS.map { "$it seconds" to it }, settings.seconds, keyGroup = "seconds") {
+                settings = settings.copy(seconds = it)
+                draw()
+            }
+            child("div", "mb-1 mt-3", "After each answer")
+            chipRow(listOf("Wait for me" to false, "Go on by itself" to true), settings.auto, keyGroup = "auto") {
+                settings = settings.copy(auto = it)
+                draw()
+            }
+            child("div", "mt-3") {
+                optionSwitch("Extra points for speed", settings.speedBonus) { settings = settings.copy(speedBonus = it); draw() }
+                optionSwitch("Head starts for players who find it harder", settings.headStarts) { settings = settings.copy(headStarts = it); draw() }
+            }
+        }
+
+        // --- the questions ---------------------------------------------------------------
+
+        private fun preview() {
+            val shown = game?.takeIf { it.settings == settings }
+            if (shown == null) {
+                if (game != null) body.child("p", "text-muted", "The settings have changed. Preview again to see the new questions.")
+                return
+            }
+            body.child("div", "d-flex flex-wrap align-items-center justify-content-between gap-2") {
+                child("h2", "h5 mb-0", if (shown.total == 1) "1 question" else "${shown.total} questions")
+                // The host may be about to put this screen in front of everyone.
+                button(if (showsAnswers) "Hide answers" else "Show answers", "btn-outline-primary btn-sm", id = "answers") {
+                    showsAnswers = !showsAnswers
+                    draw(thenFocus = "answers")
+                }
+            }
+            body.child("ol", "list-group list-group-flush mb-4") {
+                shown.preview.forEachIndexed { index, question ->
+                    child("li", "list-group-item px-0 d-flex gap-3 align-items-start") {
+                        child("div", "flex-grow-1") {
+                            child("div", "small text-muted", "${index + 1}. ${question.kind.gameLabel}")
+                            child("div", text = question.prompt)
+                            if (showsAnswers) {
+                                child("div", "small") {
+                                    child("strong", text = question.answer)
+                                    if (question.references.isNotEmpty()) append(" (${question.references.joinToString("; ")})")
+                                }
+                            }
+                        }
+                        button("Swap", "btn-outline-secondary btn-sm", id = "swap-$index") {
+                            act(thenFocus = "swap-$index") {
+                                Session.api.commandGame(shown.code, HostCommand.Swap(index))
+                                game = Session.api.hostLook(shown.code)
+                            }
+                        }.setAttribute("aria-label", "Swap question ${index + 1} for another")
+                    }
+                }
+            }
+        }
+
+        // --- talking to the server --------------------------------------------------------
+
+        /** Sees that the server has a game with these settings, choosing questions only when they changed. */
+        private suspend fun prepare() {
+            val now = game
+            game = when {
+                now == null -> Session.api.createGame(settings)
+                now.settings != settings -> Session.api.changeGame(now.code, settings)
+                else -> now
+            }
+        }
+
+        private fun start() = act {
+            prepare()
+            if (shortfall() != null && knownShort != settings) {
+                knownShort = settings // and say so before going on
+            } else {
+                Session.api.commandGame(game!!.code, HostCommand.OpenLobby)
+                Shell.navigate(Routes.HOST_GAME)
+            }
+        }
+
+        private fun act(thenFocus: String? = null, action: suspend () -> Unit) {
+            if (isBusy) return
+            isBusy = true
+            Shell.launchForPage {
+                var problem: String? = null
+                try {
+                    action()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    if (wentToSignIn(e)) return@launchForPage
+                    when ((e as? ApiException)?.errorCode) {
+                        // Opened, started or ended from another computer or tab since this page was drawn.
+                        "game_open", "game_over", "not_now" -> return@launchForPage load(body)
+                        else -> problem = friendlyError(e)
+                    }
+                } finally {
+                    isBusy = false
+                }
+                draw(problem, thenFocus)
+            }
+        }
+    }
+}
+
+/** What a host knows each kind of question as. */
+internal val PracticeKind.gameLabel: String
+    get() = when (this) {
+        PracticeKind.HEADING -> "Chapter headings"
+        PracticeKind.WHAT_HAPPENS -> "What happens"
+        PracticeKind.DETAIL -> "Study guide questions"
+        PracticeKind.FILL_BLANK -> "Fill in the blank"
+    }
+
+/** A plain button. [id] lets a page that is drawn again put the keyboard back where it was. */
+internal fun HTMLElement.button(label: String, classes: String, id: String? = null, onPress: () -> Unit): HTMLElement =
+    child("button", "btn $classes", label) {
+        setAttribute("type", "button")
+        id?.let { setAttribute("data-id", it) }
+        onClick(onPress)
+    }
