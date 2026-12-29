@@ -68,12 +68,13 @@ class PracticeCatalogs(
         val text = fromText.getOrPut(service) {
             val studyData = service.studyData()
             val verses = PlacedVerses(studyData)
+            val findVerses = StudyVerses(studyData, verses)
             TextQuestions(
                 studyData,
-                StudyVerses(studyData, verses),
+                findVerses,
                 listOf(
                     HeadingQuestions(studyData),
-                    WhatHappensQuestions(studyData, verses, events(service.studySet)),
+                    WhatHappensQuestions(studyData, verses, findVerses, events(service.studySet)),
                     FillBlankQuestions(studyData, verses, service.categoryResolution()),
                 ),
             )
@@ -110,11 +111,15 @@ class PracticeCatalog internal constructor(private val text: TextQuestions, deta
         source.keysIn(reading).filter { key -> source.question(key, level = 0, Random(0))?.choices.orEmpty().size in GAME_CHOICES }
     }
 
-    /** [itemKey] as a live game asks it: always with choices, whoever is playing. Null when it can no longer be asked. */
-    fun gameQuestion(itemKey: String, random: Random): GameQuestion? {
-        val asked = question(itemKey, level = 0, random) ?: return null
-        val at = asked.references.firstOrNull()?.let(text.verses::firstOf)
-            ?: items.first { it.key == itemKey }.chapters.firstNotNullOf(text.verses::chapter).start
+    /**
+     * [itemKey] as a live game asks it after [reading]: always with choices, whoever is playing. Null when it can no
+     * longer be asked, or came out with too few choices.
+     */
+    fun gameQuestion(itemKey: String, reading: VerseRange, random: Random): GameQuestion? {
+        val asked = question(itemKey, level = 0, random)?.takeIf { it.choices.size in GAME_CHOICES } ?: return null
+        val chapters = items.first { it.key == itemKey }.chapters
+        val places = asked.references.mapNotNull { text.verses.firstOf(it, chapters.first().book) }
+        val at = places.find { it in reading } ?: places.firstOrNull() ?: chapters.firstNotNullOf(text.verses::chapter).start
         return GameQuestion(asked, at.absoluteVerse)
     }
 
@@ -148,9 +153,10 @@ internal class DetailQuestions(approved: List<QuestionDto>, private val verses: 
 
     /** By the first verse of each, or by its whole chapter when it doesn't name one. */
     override fun keysIn(reading: VerseRange): List<String> = byKey.filterValues { question ->
-        val first = question.references.firstOrNull()?.let(verses::firstOf)
+        val chapter = checkNotNull(question.chapterRef())
+        val first = question.references.firstOrNull()?.let { verses.firstOf(it, chapter.book) }
         if (first != null) first in reading
-        else question.chapterRef()?.let(verses::chapter)?.let { it.start in reading && it.endInclusive in reading } == true
+        else verses.chapter(chapter)?.let { it.start in reading && it.endInclusive in reading } == true
     }.keys.toList()
 
     private fun QuestionDto.chapterRef(): ChapterRef? {

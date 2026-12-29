@@ -10,7 +10,7 @@ data class VerseDto(val bookCode: String, val chapter: Int, val verse: Int)
 @Serializable
 data class ReadingDto(val from: VerseDto, val to: VerseDto)
 
-/** One kind of question in a live game, and what it may ask about. Headings use every chapter [reading] touches. */
+/** One kind of question in a live game, and what it may ask about. Headings and what happens use every chapter that [reading] touches. */
 @Serializable
 data class GameKindDto(val kind: PracticeKind, val on: Boolean, val reading: ReadingDto)
 

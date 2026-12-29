@@ -204,7 +204,8 @@ connections.
   screen, at most 20 verses at a time.
 - **Any season's book,** and sets with several books.
 - **Children's names** never go to another company, and appear only inside the game.
-- **Launch setting:** a separate one for live games, Off, By link or On, as Practice has.
+- **Launch setting:** a separate one for live games, Off, By link or On, as Practice has. It says who can host.
+  Anyone with an open game's code can join it, so an admin can try one with guests while it is Off.
 - **Any number of server machines.** Production has two, and the hosting company stops a spare one whenever it likes,
   even with a game's devices connected to it. So no machine owns a game: the game lives in the database, any machine can
   serve any device, and a change made through one reaches devices on another within about half a second.

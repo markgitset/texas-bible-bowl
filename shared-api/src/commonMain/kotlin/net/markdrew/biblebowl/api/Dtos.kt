@@ -333,7 +333,7 @@ data class SeasonDto(
     val gradingEnabled: Boolean = false,
     /** Who can open practice (the daily review, Progress, Find the Verse). Global admins always can. */
     val practiceAccess: FeatureAccess = FeatureAccess.OFF,
-    /** Who can host and join live games. Global admins can always host, and anyone can join a game they host. */
+    /** Who can host live games. Global admins always can. Whoever has an open game's code can join it, account or not. */
     val liveGameAccess: FeatureAccess = FeatureAccess.OFF,
     /**
      * The season's event location(s). Empty or a single site = the frictionless single-site path
