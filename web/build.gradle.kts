@@ -18,6 +18,7 @@ kotlin {
             implementation(project(":client"))
             implementation(project(":generation"))
             implementation(libs.kotlinx.coroutines.core)
+            implementation(npm("qrcode-generator", "2.0.4")) // MIT; the code players scan to join a live game
         }
         jsTest.dependencies {
             implementation(kotlin("test"))

@@ -1,0 +1,68 @@
+package net.markdrew.biblebowl.client
+
+import net.markdrew.biblebowl.api.GameKindDto
+import net.markdrew.biblebowl.api.GameSettingsDto
+import net.markdrew.biblebowl.api.PracticeKind
+import net.markdrew.biblebowl.api.ReadingDto
+import net.markdrew.biblebowl.api.VerseDto
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class GameSetupTest {
+
+    private fun acts(chapter: Int, verse: Int) = VerseDto("ACT", chapter, verse)
+    private val setup = GameSetup(listOf(acts(1, 26), acts(2, 47), acts(3, 26), VerseDto("ROM", 1, 32)))
+
+    private fun GameSettingsDto.readingOf(kind: PracticeKind) = kinds.single { it.kind == kind }.reading
+
+    @Test
+    fun aFirstGameAsksAboutTheFirstChapterWithFillInTheBlankOff() {
+        val first = setup.firstGame()
+        assertEquals(ReadingDto(acts(1, 1), acts(1, 26)), first.reading)
+        assertEquals(PracticeKind.entries.toList(), first.kinds.map { it.kind })
+        assertEquals(listOf(PracticeKind.FILL_BLANK), first.kinds.filter { !it.on }.map { it.kind })
+    }
+
+    @Test
+    fun headingsCoverEveryChapterThroughTheReadingAndDetailsOnlyTheReading() {
+        val reading = ReadingDto(acts(2, 14), acts(3, 10))
+        val game = setup.withReading(setup.firstGame(), reading)
+        assertEquals(reading, game.reading)
+        assertEquals(ReadingDto(acts(1, 1), acts(3, 26)), game.readingOf(PracticeKind.HEADING))
+        assertEquals(ReadingDto(acts(1, 1), acts(3, 26)), game.readingOf(PracticeKind.WHAT_HAPPENS))
+        assertEquals(reading, game.readingOf(PracticeKind.DETAIL))
+        assertEquals(reading, game.readingOf(PracticeKind.FILL_BLANK))
+    }
+
+    @Test
+    fun aLineTheHostChangedStaysWhenTheReadingMoves() {
+        val own = ReadingDto(acts(2, 1), acts(2, 47))
+        val first = setup.firstGame()
+        val changed = first.copy(kinds = first.kinds.map { if (it.kind == PracticeKind.HEADING) GameKindDto(it.kind, false, own) else it })
+        val moved = setup.withReading(changed, ReadingDto(acts(3, 1), acts(3, 26)))
+        assertEquals(GameKindDto(PracticeKind.HEADING, false, own), moved.kinds.first { it.kind == PracticeKind.HEADING })
+        assertEquals(ReadingDto(acts(1, 1), acts(3, 26)), moved.readingOf(PracticeKind.WHAT_HAPPENS))
+    }
+
+    @Test
+    fun aReadingNeverEndsBeforeItBegins() {
+        val reading = ReadingDto(acts(2, 14), acts(2, 40))
+        assertEquals(ReadingDto(acts(3, 5), acts(3, 26)), setup.startingAt(reading, acts(3, 5)))
+        assertEquals(ReadingDto(acts(2, 20), acts(2, 40)), setup.startingAt(reading, acts(2, 20)))
+        assertEquals(ReadingDto(acts(1, 1), acts(1, 9)), setup.endingAt(reading, acts(1, 9)))
+        assertEquals(ReadingDto(acts(2, 14), VerseDto("ROM", 1, 3)), setup.endingAt(reading, VerseDto("ROM", 1, 3)))
+        assertEquals(ReadingDto(VerseDto("ROM", 1, 3), VerseDto("ROM", 1, 32)), setup.startingAt(reading, VerseDto("ROM", 1, 3)))
+    }
+
+    @Test
+    fun aReadingIsNamedAsShortlyAsItCanBe() {
+        fun label(from: VerseDto, to: VerseDto) = setup.label(ReadingDto(from, to))
+        assertEquals("Acts 2:14–40", label(acts(2, 14), acts(2, 40)))
+        assertEquals("Acts 2:14", label(acts(2, 14), acts(2, 14)))
+        assertEquals("Acts 2:14–3:10", label(acts(2, 14), acts(3, 10)))
+        assertEquals("Acts 2", label(acts(2, 1), acts(2, 47)))
+        assertEquals("Acts 1–3", label(acts(1, 1), acts(3, 26)))
+        assertEquals("Acts 1:1 – Romans 1:3", label(acts(1, 1), VerseDto("ROM", 1, 3)))
+        assertEquals("Acts 1 – Romans 1", label(acts(1, 1), VerseDto("ROM", 1, 32)))
+    }
+}

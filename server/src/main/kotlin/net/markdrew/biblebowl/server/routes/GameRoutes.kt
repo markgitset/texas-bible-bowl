@@ -18,6 +18,7 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
@@ -99,6 +100,9 @@ import kotlin.random.Random
 
 /** How long a live connection may take to say who it is. */
 private const val FIRST_MESSAGE_MS = 5_000L
+
+/** How often a live connection says something, if only an empty message. */
+private const val STILL_HERE_MS = 5_000L
 
 private val KEY_LENGTHS = 16..100
 
@@ -184,10 +188,13 @@ fun Route.gameRoutes(
 
     authenticate {
         get("/games/mine") {
-            val user = host() ?: return@get
+            val user = host(openGame = true) ?: return@get
+            val open = games.codeOfGameBy(user.id)
+            // A game that is open when the setting goes off can still be found, to be finished.
+            if (open == null && host() == null) return@get
             val set = seasons.currentStudySet()
             val catalog = catalog(set) ?: return@get
-            call.respond(HostHomeDto(games.codeOfGameBy(user.id), memory(user, set)?.settings, catalog.lastVerses.map { it.toDto() }))
+            call.respond(HostHomeDto(open, memory(user, set)?.settings, catalog.lastVerses.map { it.toDto() }))
         }
 
         post("/games") {
@@ -224,6 +231,7 @@ fun Route.gameRoutes(
         post("/games/{code}/host") {
             val user = host(openGame = true) ?: return@post
             val command = call.receive<HostCommand>()
+            if (command == HostCommand.NewGame && host() == null) return@post
             if (command is HostCommand.Swap) {
                 val state = call.lookAs(user)?.state ?: return@post call.refuse(gameOver)
                 val catalog = catalog(state.set()) ?: return@post
@@ -418,6 +426,14 @@ private suspend inline fun <reified V : Any> DefaultWebSocketServerSession.show(
             .collect { send(Frame.Text(json.encodeToString(it))) }
         close(CloseReason(LiveClose.GONE, gameOver.message))
     }
+    // A phone that loses its connection often isn't told. Hearing nothing at all is how it knows.
+    val stillHere = launch {
+        while (true) {
+            delay(STILL_HERE_MS)
+            send(Frame.Text(""))
+        }
+    }
     for (frame in incoming) Unit // nothing more is expected; this ends when they go
     sending.cancel()
+    stillHere.cancel()
 }

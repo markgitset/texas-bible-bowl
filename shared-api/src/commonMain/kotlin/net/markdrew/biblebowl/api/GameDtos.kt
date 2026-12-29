@@ -168,6 +168,7 @@ data class PlayerViewDto(
     val score: Int,
     val question: GameQuestionDto? = null,
     val chosen: Int? = null,
+    /** How the question went, once it has ended, for a player who was there to be asked. */
     val result: PlayerResultDto? = null,
     /** Null while the standings are hidden. */
     val place: Int? = null,

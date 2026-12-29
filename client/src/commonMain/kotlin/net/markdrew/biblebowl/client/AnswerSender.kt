@@ -80,7 +80,4 @@ class AnswerSender(
             }
         }
     }
-
-    /** True when sending the same thing again would get the same answer. */
-    private fun Throwable.isRefusal(): Boolean = this is ApiException && status != null && status in 400..499 && status != 408 && status != 429
 }

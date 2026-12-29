@@ -35,6 +35,9 @@ fun buildNavMenu(user: UserDto, season: SeasonDto): NavMenu {
         if (season.practiceAccess == FeatureAccess.ON || adminPreview) {
             add(NavItem("Practice", Routes.PRACTICE, badge = season.practiceAccess != FeatureAccess.ON))
         }
+        if (season.liveGameAccess == FeatureAccess.ON || adminPreview) {
+            add(NavItem("Host a Game", Routes.HOST, badge = season.liveGameAccess != FeatureAccess.ON))
+        }
         add(NavItem("Account", Routes.ACCOUNT))
         if (gradingVisible) add(NavItem("My Scores", Routes.MY_SCORES, badge = !season.gradingEnabled))
     }

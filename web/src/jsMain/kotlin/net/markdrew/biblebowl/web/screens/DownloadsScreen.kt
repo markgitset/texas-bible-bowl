@@ -223,6 +223,7 @@ object DownloadsScreen {
                 "account — only the verse decks ask you to sign in.",
         )
         if (Session.practiceInMenus) practiceCard()
+        if (Session.liveGamesInMenus) liveGameCard()
         root.child("div", "row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4") {
             StudySection.entries.forEach { sec ->
                 val start = sec == StudySection.TEXT
@@ -266,6 +267,28 @@ object DownloadsScreen {
                     )
                 }
                 child("a", "btn btn-primary", "Practice today") { setAttribute("href", "#${Routes.PRACTICE}") }
+            }
+        }
+    }
+
+    private fun liveGameCard() {
+        root.child("div", "card border-0 shadow-sm section-card mb-4") {
+            child("div", "card-body d-flex flex-wrap align-items-center gap-3") {
+                child("div", "flex-grow-1") {
+                    child("h5", "card-title mb-1") {
+                        append("Live game")
+                        if (Session.season.liveGameAccess != FeatureAccess.ON) {
+                            child("span", "badge text-bg-warning ms-2", "hidden until launch")
+                        }
+                    }
+                    child(
+                        "p", "card-text text-muted small mb-0",
+                        "Everyone answers on a phone while one big screen asks the questions. An adult with an account hosts, " +
+                            "and players need only the game code.",
+                    )
+                }
+                child("a", "btn btn-primary", "Host a game") { setAttribute("href", "#${Routes.HOST}") }
+                child("a", "btn btn-outline-primary", "Join a game") { setAttribute("href", "#${Routes.PLAY}") }
             }
         }
     }

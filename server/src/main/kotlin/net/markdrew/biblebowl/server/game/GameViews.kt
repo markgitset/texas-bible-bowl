@@ -119,7 +119,7 @@ fun GameState.playerView(playerId: String, now: Long): PlayerViewDto? {
         score = score(player) - unseen,
         question = questionOnScreen(),
         chosen = if (hasQuestionOnScreen) player.answers[index]?.choice else null,
-        result = if (phase != GamePhase.ANSWER) null else {
+        result = if (phase != GamePhase.ANSWER || index < player.from) null else {
             val asked = questions[index].asked
             val answer = player.answers[index]
             PlayerResultDto(answer?.correct, answer?.points ?: 0, asked.rightChoice, asked.answer)

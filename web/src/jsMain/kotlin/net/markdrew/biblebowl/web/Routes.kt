@@ -30,6 +30,9 @@ object Routes {
     const val PRACTICE_PROGRESS = "practice/progress"
     const val PRACTICE_FIND_THE_VERSE = "practice/find-the-verse"
     const val PRACTICE_CHAPTER = "practice/chapter" // + "/ACT9"
+    const val PLAY = "play" // + "?code=12345", from the big screen's QR code
+    const val HOST = "host"
+    const val HOST_GAME = "host/game"
     const val ADMIN_SEASON = "admin/season"
     const val ADMIN_MATERIALS = "admin/materials"
     const val ADMIN_REGISTRATIONS = "admin/registrations"
@@ -78,6 +81,9 @@ fun practiceChapterOf(route: String): ChapterRef? =
 
 fun isPracticeRoute(route: String): Boolean = route == Routes.PRACTICE || route.startsWith("${Routes.PRACTICE}/")
 
+/** Live games are part of Study & Practice too. */
+fun isGameRoute(route: String): Boolean = route == Routes.PLAY || route == Routes.HOST || route == Routes.HOST_GAME
+
 /**
  * Study-family destinations reached from the hub (`#study`, the app's Study & Practice page);
  * they anchor breadcrumb grouping (Home › Study & Practice › X). The navbar has a single
@@ -112,6 +118,9 @@ fun routeLabel(route: String): String =
     Routes.PRACTICE_REVIEW -> "Daily Review"
     Routes.PRACTICE_PROGRESS -> "Progress"
     Routes.PRACTICE_FIND_THE_VERSE -> "Find the Verse"
+    Routes.PLAY -> "Join a Game"
+    Routes.HOST -> "Host a Game"
+    Routes.HOST_GAME -> "Live Game"
     Routes.ADMIN_SEASON -> "Season Settings"
     Routes.ADMIN_MATERIALS -> "Study Materials"
     Routes.ADMIN_REGISTRATIONS -> "Registrations"
