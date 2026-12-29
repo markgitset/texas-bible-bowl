@@ -1,0 +1,62 @@
+package net.markdrew.biblebowl.server.game
+
+import kotlinx.serialization.Serializable
+import net.markdrew.biblebowl.api.GamePhase
+import net.markdrew.biblebowl.api.GameSettingsDto
+import net.markdrew.biblebowl.api.HeadStartSize
+
+/**
+ * Someone answering on a device. [personId] is null for a guest, and so is [share], the percentage they are expected to
+ * get right.
+ */
+@Serializable
+data class GameMember(val name: String, val personId: String? = null, val share: Int? = null)
+
+@Serializable
+data class GameAnswer(val choice: Int, val correct: Boolean, val elapsedMs: Long, val points: Int)
+
+/** One device: a single player or a team. */
+@Serializable
+data class GamePlayer(
+    val id: String,
+    /** The secret their device proves itself with. Never sent to anyone else. */
+    val key: String,
+    val name: String,
+    val isTeam: Boolean,
+    val members: List<GameMember>,
+    /** The head start the host chose; null for the one worked out from [members]. */
+    val size: HeadStartSize? = null,
+    /** The first question asked after they joined, by index. */
+    val from: Int = 0,
+    /** By question index. */
+    val answers: Map<Int, GameAnswer> = emptyMap(),
+)
+
+/** One game. Everything about it is here, so any server can carry it on. Times are epoch milliseconds. */
+@Serializable
+data class GameState(
+    val code: String,
+    val hostUserId: String,
+    val studySet: String,
+    val settings: GameSettingsDto,
+    val phase: GamePhase = GamePhase.SETUP,
+    val questions: List<GameQuestion> = emptyList(),
+    /** The question being asked, or last asked. */
+    val index: Int = 0,
+    val players: List<GamePlayer> = emptyList(),
+    val locked: Boolean = false,
+    /** At this answer, Auto waits for the host. */
+    val held: Boolean = false,
+    /** How many of the podium's places have been shown. */
+    val podiumShown: Int = 0,
+    val isReplay: Boolean = false,
+    val phaseStartedAt: Long = 0,
+    /** When the phase ends by itself; null when it waits for the host. */
+    val phaseEndsAt: Long? = null,
+)
+
+/** What came of asking a game to change. */
+sealed interface GameResult {
+    data class Ok(val state: GameState) : GameResult
+    data class Refused(val code: String, val message: String) : GameResult
+}
