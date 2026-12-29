@@ -37,6 +37,7 @@ internal class TestGame(
         code = "12345", hostUserId = "host", studySet = "acts", settings = settings,
         questions = List(questions) { testQuestion(it) }, phase = GamePhase.LOBBY,
     )
+    /** Whose devices have been there since the choices came out. */
     var connected = names.toSet()
     var hostHere = true
 
@@ -67,7 +68,8 @@ internal class TestGame(
         tick()
     }
 
-    fun next() = apply(state.next(now))
+    /** The host's button, tapped on what is on screen now. */
+    fun next() = apply(state.next(state.phase, state.asking, now))
 
     /** From the lobby or an answer to the choices of the next question. */
     fun toChoices() {
@@ -78,7 +80,7 @@ internal class TestGame(
     }
 
     fun answer(name: String, choice: Int, elapsedMs: Long = 0) =
-        state.answer(name, state.index, choice, elapsedMs, now)
+        state.answer(name, state.asking, choice, elapsedMs, now)
 
     /** Asks the next question, and ends it with these answers and whoever didn't. */
     fun ask(vararg answers: Pair<String, Int>) {

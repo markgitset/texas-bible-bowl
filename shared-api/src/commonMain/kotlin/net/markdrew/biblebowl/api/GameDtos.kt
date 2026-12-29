@@ -19,8 +19,9 @@ data class GameKindDto(val kind: PracticeKind, val on: Boolean, val reading: Rea
 data class GameSettingsDto(
     val reading: ReadingDto,
     val kinds: List<GameKindDto>,
+    /** At most [MAX_GAME_QUESTIONS]; there are fewer when the reading hasn't that many. */
     val questions: Int = 20,
-    /** How long the choices stay open. */
+    /** How long the choices stay open; one of [GAME_SECONDS]. */
     val seconds: Int = 20,
     val speedBonus: Boolean = true,
     val headStarts: Boolean = true,
@@ -31,6 +32,11 @@ data class GameSettingsDto(
 /** A head start the host gives by hand. */
 @Serializable
 enum class HeadStartSize { NONE, SMALL, MEDIUM, LARGE }
+
+/** How long the choices may stay open, in seconds. */
+val GAME_SECONDS: List<Int> = listOf(10, 20, 30, 60)
+
+const val MAX_GAME_QUESTIONS = 50
 
 /** Where a live game is. */
 @Serializable
@@ -73,12 +79,13 @@ data class PodiumPlaceDto(val place: Int, val names: List<String>, val score: In
 @Serializable
 data class GameAwardsDto(val mostRight: List<String>, val right: Int, val longestRun: List<String>, val run: Int)
 
-/** A player or team as the host sees them. No score here, so that nobody's miss can be worked out from it. */
+/** A player or team as the host sees them. Scores are only in [HostViewDto.top] and the podium. */
 @Serializable
 data class HostPlayerDto(
     val id: String,
     val name: String,
     val isTeam: Boolean,
+    /** Who is on the team; empty for a single player. */
     val members: List<String>,
     /** At least one of them is signed in, so misses go into their daily review. */
     val signedIn: Boolean,
@@ -105,6 +112,8 @@ data class GamePreviewDto(
 data class HostViewDto(
     val code: String,
     val phase: GamePhase,
+    /** Sent back with whatever the host taps, so that a tap can't land on another screen. */
+    val asking: Int,
     val settings: GameSettingsDto,
     /** The question on screen, from 1, of [total]. */
     val number: Int,
@@ -147,6 +156,8 @@ data class PlayerFinishDto(val place: Int, val of: Int, val right: Int, val aske
 data class PlayerViewDto(
     val code: String,
     val phase: GamePhase,
+    /** Sent back with an answer, so that it can't count for another question. */
+    val asking: Int,
     val name: String,
     val number: Int,
     val total: Int,

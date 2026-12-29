@@ -1,9 +1,11 @@
 package net.markdrew.biblebowl.server.game
 
+import net.markdrew.biblebowl.api.GAME_SECONDS
 import net.markdrew.biblebowl.api.GameAwardsDto
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.HeadStartSize
+import net.markdrew.biblebowl.api.MAX_GAME_QUESTIONS
 import net.markdrew.biblebowl.api.PodiumPlaceDto
 import net.markdrew.biblebowl.server.game.GameResult.Ok
 import net.markdrew.biblebowl.server.game.GameResult.Refused
@@ -33,7 +35,9 @@ private const val AUTO_MS_WHEN_MOST_MISSED = 12_000L
 private const val REVEAL_MS = 4_000L
 private const val FEWEST_TO_REPLAY = 5
 
-private val spaces = Regex("\\s+")
+/** Any kind of space, and characters that show as nothing at all, which could make two names look the same. */
+private val spaces = Regex("[\\s\\p{Z}]+")
+private val invisible = Regex("\\p{Cf}")
 
 // --- reading a game ------------------------------------------------------------
 
@@ -52,14 +56,13 @@ fun GameState.headStart(player: GamePlayer): Int = when {
 fun GameState.score(player: GamePlayer): Int = headStart(player) + player.answers.values.sumOf { it.points }
 
 /** The podium's places as far as they've been shown, from the lowest. After a tie, some places stay empty. */
-fun GameState.podium(): List<PodiumPlaceDto> = podiumPlaces().take(podiumShown)
+fun GameState.podium(): List<PodiumPlaceDto> = podiumPlaces().take(podiumShown).filter { it.names.isNotEmpty() }
 
-/** Everyone who was here for a question, best first, with their places. Someone who came after the last has none. */
-fun GameState.finishers(): List<Pair<Int, GamePlayer>> = players.filter { it.from in questions.indices }.ranked(::score)
-
-private fun GameState.podiumPlaces(): List<PodiumPlaceDto> = finishers().filter { (place, _) -> place <= 3 }
-    .groupBy({ it.first }, { it.second })
-    .map { (place, sharing) -> PodiumPlaceDto(place, sharing.map { it.name }, score(sharing.first())) }
+/** Without anyone the host has removed since. */
+private fun GameState.podiumPlaces(): List<PodiumPlaceDto> = finishes.filter { it.place <= 3 }.groupBy { it.place }
+    .map { (place, sharing) ->
+        PodiumPlaceDto(place, sharing.mapNotNull { (id) -> players.find { it.id == id }?.name }, sharing.first().score)
+    }
     .sortedByDescending { it.place }
 
 fun GameState.awards(): GameAwardsDto {
@@ -83,22 +86,29 @@ private fun GamePlayer.longestRun(): Int {
 }
 
 /**
- * The questions worth asking again, in the order they were asked: whatever at least a third missed, or the five most
- * missed if there were fewer. Saying nothing counts as a miss, but not for someone who hadn't joined yet.
+ * The questions worth asking again, in the order they were asked: whatever at least a third missed, and if that isn't
+ * five, the most missed of the rest. Saying nothing counts as a miss, but not before someone joined or after their last
+ * answer, since they may have left.
  */
 fun GameState.missed(): List<GameQuestion> {
-    val misses = questions.indices.map { index -> players.count { index >= it.from && it.answers[index]?.correct != true } }
-    val byAThird = misses.indices.filter { index -> misses[index] > 0 && misses[index] * 3 >= players.count { index >= it.from } }
-    val chosen =
-        if (byAThird.size >= FEWEST_TO_REPLAY) byAThird
-        else misses.indices.filter { misses[it] > 0 }.sortedByDescending { misses[it] }.take(FEWEST_TO_REPLAY).sorted()
-    return chosen.map { questions[it] }
+    val shares = questions.indices.associateWith { index ->
+        val playing = players.filter { index in it.from..(it.answers.keys.maxOrNull() ?: -1) }
+        if (playing.isEmpty()) 0.0 else playing.count { it.answers[index]?.correct != true } / playing.size.toDouble()
+    }.filterValues { it > 0 }
+    val byAThird = shares.filterValues { it >= 1 / 3.0 }.keys
+    val mostMissed = shares.keys.sortedByDescending { shares.getValue(it) }.take(FEWEST_TO_REPLAY)
+    return (if (byAThird.size >= FEWEST_TO_REPLAY) byAThird else mostMissed).sorted().map { questions[it] }
 }
 
 // --- before the game -----------------------------------------------------------
 
 fun GameState.withQuestions(questions: List<GameQuestion>, settings: GameSettingsDto): GameResult =
-    if (phase != GamePhase.SETUP) notNow() else Ok(copy(questions = questions, settings = settings))
+    when {
+        phase != GamePhase.SETUP -> notNow()
+        settings.seconds !in GAME_SECONDS || settings.questions !in 1..MAX_GAME_QUESTIONS ->
+            Refused("bad_settings", "Choose ${GAME_SECONDS.joinToString()} seconds, and up to $MAX_GAME_QUESTIONS questions")
+        else -> Ok(copy(questions = questions, settings = settings))
+    }
 
 /** Puts [question] in place of the one [at] that index. */
 fun GameState.swap(at: Int, question: GameQuestion): GameResult = when {
@@ -137,7 +147,7 @@ fun GameState.rename(id: String, name: String): GameResult {
     return when {
         new == null -> badName()
         isTaken(new, exceptFor = id) -> nameTaken()
-        else -> change(id) { it.copy(name = new) }
+        else -> change(id) { it.copy(name = new, members = if (it.isTeam) it.members else it.members.map { me -> me.copy(name = new) }) }
     }
 }
 
@@ -152,7 +162,7 @@ fun GameState.setHeadStart(id: String, size: HeadStartSize?): GameResult = chang
 private fun GameState.change(id: String, change: (GamePlayer) -> GamePlayer): GameResult =
     if (players.none { it.id == id }) notPlaying() else Ok(copy(players = players.map { if (it.id == id) change(it) else it }))
 
-private fun cleanName(name: String): String? = name.trim().replace(spaces, " ").takeIf { it.length in 1..LONGEST_NAME }
+private fun cleanName(name: String): String? = name.replace(invisible, "").replace(spaces, " ").trim().takeIf { it.length in 1..LONGEST_NAME }
 
 private fun GameState.isTaken(name: String, exceptFor: String? = null): Boolean =
     players.any { it.id != exceptFor && it.name.equals(name, ignoreCase = true) }
@@ -160,30 +170,38 @@ private fun GameState.isTaken(name: String, exceptFor: String? = null): Boolean 
 // --- playing -----------------------------------------------------------------------
 
 /**
- * The host's button: starts the game, ends the question early, or goes on from an answer. While a question is being
- * read it does nothing, so that tapping twice at an answer skips nothing.
+ * The host's button: starts the game, ends the question early, or goes on from an answer. [phase] and [asking] say what
+ * was on screen when it was tapped. If the game has moved on since, or on a second tap, nothing happens.
  */
-fun GameState.next(now: Long): GameResult = when (phase) {
-    GamePhase.LOBBY -> Ok(ask(0, now))
-    GamePhase.ANSWERING -> Ok(showAnswer(now))
-    GamePhase.ANSWER -> Ok(goOn(now))
-    GamePhase.INTERRUPTED -> Ok(ask(index, now))
-    GamePhase.SETUP, GamePhase.READING, GamePhase.PODIUM -> notNow()
+fun GameState.next(phase: GamePhase, asking: Int, now: Long): GameResult = when {
+    phase != this.phase || asking != this.asking -> notNow()
+    phase == GamePhase.LOBBY -> Ok(ask(0, now))
+    phase == GamePhase.ANSWERING -> Ok(if (isInterrupted(now)) interrupted(now) else showAnswer(now))
+    phase == GamePhase.ANSWER -> Ok(goOn(now))
+    phase == GamePhase.INTERRUPTED -> Ok(ask(index, now))
+    else -> notNow()
 }
+
+/** The question should have ended so long ago that no server can have been running it. */
+private fun GameState.isInterrupted(now: Long): Boolean = phaseEndsAt.let { it != null && now - it > INTERRUPTED_AFTER_MS }
 
 private fun GameState.to(phase: GamePhase, now: Long, lasting: Long?) =
     copy(phase = phase, phaseStartedAt = now, phaseEndsAt = lasting?.let { now + it }, held = false)
 
 private fun GameState.ask(index: Int, now: Long): GameState {
     val reading = READING_MS + READING_MS_PER_CHARACTER * questions[index].asked.prompt.length
-    return copy(index = index).to(GamePhase.READING, now, reading.coerceAtMost(LONGEST_READING_MS))
+    return copy(index = index, asking = asking + 1).to(GamePhase.READING, now, reading.coerceAtMost(LONGEST_READING_MS))
 }
 
 private fun GameState.showAnswer(now: Long): GameState = to(GamePhase.ANSWER, now, autoMs())
 
-private fun GameState.goOn(now: Long): GameState =
-    if (index + 1 in questions.indices) ask(index + 1, now)
-    else to(GamePhase.PODIUM, now, REVEAL_MS.takeIf { podiumPlaces().isNotEmpty() })
+private fun GameState.goOn(now: Long): GameState {
+    if (index + 1 in questions.indices) return ask(index + 1, now)
+    // Someone who came after the last question has no place.
+    val finishes = players.filter { it.from in questions.indices }.ranked(::score)
+        .map { (place, player) -> GameFinish(player.id, place, score(player)) }
+    return copy(finishes = finishes).to(GamePhase.PODIUM, now, REVEAL_MS.takeIf { finishes.isNotEmpty() })
+}
 
 /** How long Auto leaves this question's answer up; null when it's off. */
 private fun GameState.autoMs(): Long? {
@@ -200,20 +218,22 @@ fun GameState.setAuto(on: Boolean, now: Long): GameResult {
 
 /** Keeps this answer up until the host goes on, leaving Auto on for the next. */
 fun GameState.hold(): GameResult =
-    if (phase != GamePhase.ANSWER) notNow() else Ok(copy(held = true, phaseEndsAt = null))
+    if (phase != GamePhase.ANSWER || !settings.auto) notNow() else Ok(copy(held = true, phaseEndsAt = null))
 
 /**
- * Takes a player's answer to the question at index [question]. The first one stands; sending another changes nothing.
+ * Takes a player's answer to the question they were shown as number [asking]. The first one stands; sending another
+ * changes nothing.
  * [elapsedMs] is what the player's device measured from when it showed the choices.
  */
-fun GameState.answer(playerId: String, question: Int, choice: Int, elapsedMs: Long, now: Long): GameResult {
+fun GameState.answer(playerId: String, asking: Int, choice: Int, elapsedMs: Long, now: Long): GameResult {
+    val isThisOne = asking == this.asking
     val player = players.find { it.id == playerId }
     val endsAt = phaseEndsAt
     return when {
         player == null -> notPlaying()
-        question == index && question in player.answers -> Ok(this)
-        question == index && phase == GamePhase.READING -> Refused("too_early", "The choices aren't out yet")
-        question != index || phase != GamePhase.ANSWERING || (endsAt != null && now >= endsAt) ->
+        isThisOne && index in player.answers -> Ok(this)
+        isThisOne && phase == GamePhase.READING -> Refused("too_early", "The choices aren't out yet")
+        !isThisOne || phase != GamePhase.ANSWERING || (endsAt != null && now >= endsAt) ->
             Refused("question_over", "That question is over")
         choice !in questions[index].asked.choices.indices -> Refused("no_such_choice", "There's no such choice")
         else -> {
@@ -227,31 +247,34 @@ fun GameState.answer(playerId: String, question: Int, choice: Int, elapsedMs: Lo
 
 /**
  * Brings on whatever is due at [now]: the choices, the end of a question, Auto's next question, or the next place on
- * the podium. Returns the same game when nothing is. [connected] is whose devices are there to answer.
+ * the podium. Returns the same game when nothing is.
+ *
+ * [connected] is everyone whose device has been there since the choices came out, even if it isn't now. Otherwise the
+ * first phone to find its way back after a break in the connection could end the question for all the others.
  */
 fun GameState.tick(now: Long, connected: Set<String>, hostHere: Boolean): GameState {
     val overdue = phaseEndsAt?.let { now - it } ?: return this
     return when (phase) {
         GamePhase.READING -> when {
-            overdue > INTERRUPTED_AFTER_MS -> interrupted(now)
+            isInterrupted(now) -> interrupted(now)
             overdue >= 0 -> to(GamePhase.ANSWERING, now, limitMs + LATE_ARRIVALS_MS)
             else -> this
         }
         GamePhase.ANSWERING -> {
             val here = players.filter { it.id in connected }
             when {
-                overdue > INTERRUPTED_AFTER_MS -> interrupted(now)
+                isInterrupted(now) -> interrupted(now)
                 overdue >= 0 || (here.isNotEmpty() && here.all { index in it.answers }) -> showAnswer(now)
                 else -> this
             }
         }
         GamePhase.ANSWER -> when {
             overdue < 0 -> this
-            hostHere -> goOn(now)
+            hostHere && !isInterrupted(now) -> goOn(now)
             else -> copy(held = true, phaseEndsAt = null)
         }
         GamePhase.PODIUM ->
-            if (overdue < 0) this
+            if (overdue < 0 || !hostHere) this
             else copy(podiumShown = podiumShown + 1, phaseEndsAt = (now + REVEAL_MS).takeIf { podiumShown + 1 < podiumPlaces().size })
         GamePhase.SETUP, GamePhase.LOBBY, GamePhase.INTERRUPTED -> this
     }
@@ -276,10 +299,12 @@ fun GameState.replay(now: Long): GameResult {
 /** Back to the settings, with the players still here. */
 fun GameState.newGame(): GameResult =
     if (phase == GamePhase.READING || phase == GamePhase.ANSWERING) notNow()
+    else if (phase == GamePhase.SETUP) Ok(this) // a second tap, which mustn't lose the questions chosen since
     else Ok(startedOver().copy(phase = GamePhase.SETUP, questions = emptyList(), isReplay = false))
 
 private fun GameState.startedOver() = copy(
-    index = 0, players = players.map { it.copy(from = 0, answers = emptyMap()) }, held = false, podiumShown = 0, phaseEndsAt = null,
+    index = 0, players = players.map { it.copy(from = 0, answers = emptyMap()) }, held = false, finishes = emptyList(),
+    podiumShown = 0, phaseEndsAt = null,
 )
 
 private fun notNow() = Refused("not_now", "The game has moved on")

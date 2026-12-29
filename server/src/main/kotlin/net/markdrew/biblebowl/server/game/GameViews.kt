@@ -15,7 +15,8 @@ import net.markdrew.biblebowl.api.StandingDto
 
 /*
  * What each screen may see. A curious player can read everything sent to a browser, so the right answer, and anything
- * it could be worked out from, stays out of every view until the question ends.
+ * it could be worked out from, stays out of every view until the question ends. The one exception is the host's preview,
+ * which shows the answers so that they can be checked before the game.
  */
 
 private const val SHOWN_AT_THE_TOP = 5
@@ -52,6 +53,7 @@ private val GameState.number: Int get() = if (phase == GamePhase.SETUP || phase 
 fun GameState.hostView(now: Long, connected: Set<String>): HostViewDto = HostViewDto(
     code = code,
     phase = phase,
+    asking = asking,
     settings = settings,
     number = number,
     total = questions.size,
@@ -64,7 +66,7 @@ fun GameState.hostView(now: Long, connected: Set<String>): HostViewDto = HostVie
             id = player.id,
             name = player.name,
             isTeam = player.isTeam,
-            members = player.members.map { it.name },
+            members = if (player.isTeam) player.members.map { it.name } else emptyList(),
             signedIn = player.members.any { it.personId != null },
             connected = player.id in connected,
             answered = hasQuestionOnScreen && index in player.answers,
@@ -102,12 +104,13 @@ fun GameState.playerView(playerId: String, now: Long): PlayerViewDto? {
     val player = players.find { it.id == playerId } ?: return null
     // Their score would otherwise jump the moment they answered right.
     val unseen = if (isAnswerShown) 0 else player.answers[index]?.points ?: 0
-    val ranked = if (areStandingsShown) players.ranked(::score) else if (isPodiumDone) finishers() else emptyList()
-    val at = ranked.indexOfFirst { (_, each) -> each.id == playerId }
-    val place = ranked.getOrNull(at)?.first
+    val ranked = if (areStandingsShown) players.ranked(::score) else emptyList()
+    val place = ranked.find { (_, each) -> each.id == playerId }?.first
+    val finish = if (isPodiumDone) finishes.find { it.playerId == playerId } else null
     return PlayerViewDto(
         code = code,
         phase = phase,
+        asking = asking,
         name = player.name,
         number = number,
         total = questions.size,
@@ -121,12 +124,11 @@ fun GameState.playerView(playerId: String, now: Long): PlayerViewDto? {
             val answer = player.answers[index]
             PlayerResultDto(answer?.correct, answer?.points ?: 0, asked.rightChoice, asked.answer)
         },
-        place = place.takeIf { areStandingsShown },
-        ahead = if (!areStandingsShown || place == null) null else ranked.lastOrNull { it.first < place }?.let { (_, next) ->
+        place = place,
+        ahead = if (place == null) null else ranked.lastOrNull { it.first < place }?.let { (_, next) ->
             AheadDto(next.name, score(next) - score(player))
         },
-        finish = if (!isPodiumDone || place == null) null else
-            PlayerFinishDto(place, of = ranked.size, right = player.right, asked = questions.size - player.from),
+        finish = finish?.let { PlayerFinishDto(it.place, of = finishes.size, right = player.right, asked = questions.size - player.from) },
     )
 }
 

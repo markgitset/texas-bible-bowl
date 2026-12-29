@@ -63,7 +63,7 @@ class GameRulesTest {
     fun theHostCanEndAQuestionEarlyButADoubleTapSkipsNothing() {
         val game = TestGame("Ann")
         game.next()
-        assertEquals("not_now", refusal(game.state.next(game.now)))
+        assertEquals("not_now", refusal(game.state.next(game.state.phase, game.state.asking, game.now)))
         game.pass(4_000)
         game.next()
         assertEquals(GamePhase.ANSWER, game.state.phase)
@@ -81,20 +81,49 @@ class GameRulesTest {
     }
 
     @Test
-    fun anAnswerCountsOnlyForTheQuestionItWasGivenTo() {
+    fun aTapMeantForWhatWasOnScreenDoesNothingLater() {
+        val game = TestGame("Ann", questions = 2)
+        game.toChoices()
+        val (phase, asking) = game.state.phase to game.state.asking
+        game.next()
+        assertEquals("not_now", refusal(game.state.next(phase, asking, game.now)), "a double tap would skip the answer")
+        game.next()
+        game.pass(4_000)
+        assertEquals("not_now", refusal(game.state.next(phase, asking, game.now)), "it was meant for the question before")
+        assertEquals(GamePhase.ANSWERING to 1, game.state.phase to game.state.index)
+    }
+
+    @Test
+    fun anAnswerCountsOnlyForTheAskingItWasGivenTo() {
         val game = TestGame("Ann", "Ben")
         game.next()
-        assertEquals("too_early", refusal(game.state.answer("Ann", 0, RIGHT, 0, game.now)))
+        fun send(asking: Int, choice: Int = RIGHT, name: String = "Ann", at: Long = game.now) =
+            game.state.answer(name, asking, choice, 0, at)
+        val first = game.state.asking
+        assertEquals("too_early", refusal(send(first)))
         game.pass(4_000)
-        assertEquals("not_playing", refusal(game.state.answer("Nobody", 0, RIGHT, 0, game.now)))
-        for (choice in listOf(-1, 4)) assertEquals("no_such_choice", refusal(game.state.answer("Ann", 0, choice, 0, game.now)))
-        assertEquals("question_over", refusal(game.state.answer("Ann", 0, RIGHT, 0, game.now + 22_000)), "before a tick notices")
+        assertEquals("not_playing", refusal(send(first, name = "Nobody")))
+        for (choice in listOf(-1, 4)) assertEquals("no_such_choice", refusal(send(first, choice)))
+        assertEquals("question_over", refusal(send(first, at = game.now + 22_000)), "before a tick notices")
         game.pass(22_000)
-        assertEquals("question_over", refusal(game.state.answer("Ann", 0, RIGHT, 0, game.now)))
+        assertEquals("question_over", refusal(send(first)))
         game.toChoices()
-        assertEquals("question_over", refusal(game.state.answer("Ann", 0, RIGHT, 0, game.now)))
-        assertEquals("question_over", refusal(game.state.answer("Ann", 2, RIGHT, 0, game.now)))
+        for (other in listOf(first, first + 2)) assertEquals("question_over", refusal(send(other)))
         assertEquals(emptyMap(), game.player("Ann").answers)
+
+        // Asked again after an interruption, and in a new game, the numbers go on.
+        val second = game.state.asking
+        game.pass(60_000)
+        game.next()
+        game.pass(4_000)
+        assertEquals("question_over", refusal(send(second)))
+        game.next()
+        game.apply(game.state.newGame())
+        game.apply(game.state.withQuestions(List(3) { testQuestion(it) }, testSettings))
+        game.apply(game.state.openLobby())
+        game.toChoices()
+        assertEquals("question_over", refusal(send(first)))
+        assertIs<GameResult.Ok>(send(game.state.asking))
     }
 
     @Test
@@ -164,6 +193,24 @@ class GameRulesTest {
     }
 
     @Test
+    fun holdIsOnlyForAuto() {
+        val game = TestGame("Ann")
+        game.ask("Ann" to RIGHT)
+        assertEquals("not_now", refusal(game.state.hold()))
+    }
+
+    @Test
+    fun autoWaitsForTheHostAfterAnInterruptionToo() {
+        val game = TestGame("Ann", settings = testSettings.copy(auto = true))
+        game.ask("Ann" to RIGHT)
+        game.pass(3_600_000)
+        assertEquals(GamePhase.ANSWER, game.state.phase)
+        assertTrue(game.state.held)
+        game.next()
+        assertEquals(GamePhase.READING, game.state.phase)
+    }
+
+    @Test
     fun holdKeepsOneAnswerOnScreen() {
         val game = TestGame("Ann", settings = testSettings.copy(auto = true))
         assertEquals("not_now", refusal(game.state.hold()))
@@ -185,6 +232,7 @@ class GameRulesTest {
         assertEquals("name_taken", refusal(game.state.rename("Ben", "ANN LEE")))
         game.apply(game.state.rename("Ann Lee", " Ann  lee "))
         assertEquals("Ann lee", game.state.players.first().name)
+        assertEquals(listOf("Ann lee"), game.state.players.first().members.map { it.name })
         assertEquals("not_playing", refusal(game.state.rename("Nobody", "Cal")))
     }
 
@@ -196,6 +244,10 @@ class GameRulesTest {
             val team = game.solo("Team").copy(isTeam = true, members = listOf(GameMember("Ann"), GameMember(name)))
             assertEquals("bad_name", refusal(game.state.join(team)))
         }
+        // Nobody could tell these apart from "Ann", or from nothing.
+        game.join("Ann")
+        for (name in listOf("Ann\u200B", "\u00A0Ann", "A\u200Dnn")) assertEquals("name_taken", refusal(game.state.join(game.solo(name))))
+        assertEquals("bad_name", refusal(game.state.join(game.solo("\u200B\u3000"))))
         assertEquals("bad_team", refusal(game.state.join(game.solo("Team").copy(members = emptyList()))))
         assertEquals("bad_team", refusal(game.state.join(game.solo("Team").copy(isTeam = true, members = List(11) { GameMember("M$it") }))))
         game.join("x".repeat(20))
@@ -284,6 +336,15 @@ class GameRulesTest {
     }
 
     @Test
+    fun theHostsTapNoticesAnInterruptionFirst() {
+        val game = TestGame("Ann")
+        game.toChoices()
+        game.now += 60_000
+        game.next()
+        assertEquals(GamePhase.INTERRUPTED, game.state.phase)
+    }
+
+    @Test
     fun anInterruptionWhileReadingWaitsForTheHostToo() {
         val game = TestGame("Ann")
         game.next()
@@ -342,7 +403,7 @@ class GameRulesTest {
         game.finish()
         assertEquals(listOf(emptyList(), listOf(3), listOf(3, 2), listOf(3, 2, 1)), game.reveals())
         assertEquals(listOf(listOf("Cal"), listOf("Ann"), listOf("Ben")), game.state.podium().map { it.names })
-        assertEquals("not_now", refusal(game.state.next(game.now)))
+        assertEquals("not_now", refusal(game.state.next(game.state.phase, game.state.asking, game.now)))
     }
 
     @Test
@@ -360,6 +421,39 @@ class GameRulesTest {
         assertEquals(listOf(emptyList(), listOf(1)), one.reveals())
         val nobody = TestGame(questions = 1).apply { ask(); finish() }
         assertEquals(listOf(emptyList()), nobody.reveals())
+    }
+
+    @Test
+    fun thePodiumStaysAsItWasWhateverTheHostDoes() {
+        val game = TestGame("Ann", "Ben", "Cal", "Dot", questions = 2)
+        game.ask("Ann" to RIGHT, "Ben" to RIGHT, "Cal" to RIGHT)
+        game.ask("Ann" to RIGHT, "Ben" to RIGHT)
+        game.finish()
+        fun shown() = game.state.podium().map { it.place to it.names }
+        game.pass(4_000)
+        game.apply(game.state.remove("Cal"))
+        game.apply(game.state.setHeadStart("Dot", HeadStartSize.LARGE))
+        assertEquals(emptyList(), shown(), "first isn't given away early")
+        game.pass(4_000)
+        game.apply(game.state.remove("Ann"))
+        game.apply(game.state.rename("Ben", "Benny"))
+        assertEquals(listOf(1 to listOf("Benny")), shown())
+        assertNull(game.state.phaseEndsAt)
+    }
+
+    @Test
+    fun thePodiumWaitsForTheHost() {
+        val game = TestGame("Ann", "Ben", questions = 1)
+        game.ask("Ann" to RIGHT)
+        game.finish()
+        game.hostHere = false
+        game.pass(60_000)
+        assertEquals(emptyList(), game.state.podium())
+        game.hostHere = true
+        game.tick()
+        assertEquals(listOf(2), game.state.podium().map { it.place })
+        game.pass(4_000)
+        assertEquals(listOf(2, 1), game.state.podium().map { it.place })
     }
 
     @Test
@@ -407,11 +501,26 @@ class GameRulesTest {
     }
 
     @Test
-    fun silenceCountsAsMissedButNotForSomeoneWhoHadNotJoined() {
-        val game = TestGame("Ann", questions = 2)
+    fun whatAThirdMissedComesBeforeWhatMoreMissed() {
+        val game = TestGame("P0", questions = 6)
+        game.ask("P0" to WRONG)
+        (1..9).forEach { game.join("P$it") }
+        val all = (0..9).map { "P$it" }
+        repeat(5) { game.ask(*all.mapIndexed { i, name -> name to if (i < 2) WRONG else RIGHT }.toTypedArray()) }
+        game.finish()
+        game.apply(game.state.replay(game.now))
+        assertEquals((0..4).map(::testQuestion), game.state.questions)
+    }
+
+    @Test
+    fun silenceIsAMissOnlyWhileSomeoneIsPlaying() {
+        val game = TestGame("Ann", "Gone", questions = 5)
+        game.ask("Ann" to RIGHT, "Gone" to RIGHT)
         game.ask("Ann" to RIGHT)
+        game.ask("Ann" to RIGHT, "Gone" to RIGHT)
         game.join("Ben")
-        game.ask("Ann" to RIGHT)
+        game.ask("Ann" to RIGHT, "Ben" to RIGHT)
+        game.ask("Ann" to RIGHT, "Ben" to RIGHT)
         game.finish()
         game.apply(game.state.replay(game.now))
         assertEquals(listOf(testQuestion(1)), game.state.questions)
@@ -433,9 +542,14 @@ class GameRulesTest {
         assertEquals(GamePhase.SETUP, game.state.phase)
         assertEquals(emptyList(), game.state.questions)
         assertEquals("no_questions", refusal(game.state.openLobby()))
+        for (bad in listOf(testSettings.copy(seconds = 0), testSettings.copy(seconds = 45), testSettings.copy(questions = 0))) {
+            assertEquals("bad_settings", refusal(game.state.withQuestions(List(20) { testQuestion(it) }, bad)))
+        }
         val settings = testSettings.copy(seconds = 10)
         game.apply(game.state.withQuestions(List(20) { testQuestion(it) }, settings))
         game.apply(game.state.swap(2, testQuestion(50)))
+        game.apply(game.state.newGame())
+        assertEquals(20, game.state.questions.size, "a second tap loses nothing")
         assertEquals("no_such_question", refusal(game.state.swap(20, testQuestion(50))))
         game.apply(game.state.openLobby())
         assertEquals(GamePhase.LOBBY, game.state.phase)
