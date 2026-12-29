@@ -152,6 +152,12 @@ Set on `texas-bible-bowl-staging`; distinct from prod except where noted:
   secrets and only disappears with a user delete or a branch reset from parent.
 - `ALLOWED_ORIGINS` — `https://texas-bible-bowl-staging-web.fly.dev`.
 
+## Trying live games
+
+Set *Live games* to By link in Season settings, then host from `/app/#host` and join from a phone at `/play`. After a change
+to how games connect, also leave a lobby open and untouched for 15 minutes: the host's screen and the phones should still
+be connected, with no "Connection lost".
+
 ## Smoke checklist after a deploy
 
 1. `curl https://texas-bible-bowl-staging.fly.dev/health`

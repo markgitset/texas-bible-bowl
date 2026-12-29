@@ -24,6 +24,11 @@ primary_region = "dfw" # Dallas — matches prod
   auto_start_machines = true
   min_machines_running = 0
 
+  # Same as prod: room for a class of phones in a live game.
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 200
+
   [[http_service.checks]]
     method = "GET"
     path = "/health"

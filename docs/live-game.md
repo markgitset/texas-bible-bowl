@@ -210,6 +210,14 @@ connections.
 - **Any number of server machines.** Production has two, and the hosting company stops a spare one whenever it likes,
   even with a game's devices connected to it. So no machine owns a game: the game lives in the database, any machine can
   serve any device, and a change made through one reaches devices on another within about half a second.
+- **Fly:** open connections don't keep a machine running when another can take them. Fly closes them (code 1012), and the
+  devices reconnect to the other one ([Fly's docs](https://fly.io/docs/networking/websockets/)). The soft limit is 200
+  connections a machine, because the default of 20 is less than a class.
+
+Measured with 50 connections split between two servers, each held to one processor and 1 GB on a development computer,
+with the database beside them: an answer was accepted within 65 ms, and the last screen changed 0.6 s after the last tap.
+Fly's shared processors and a database across the network will be slower. `FullClassTest` plays a whole game this way with
+dropped phones and stopped servers.
 
 ## 11. Left to the builder
 
