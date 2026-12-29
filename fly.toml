@@ -25,6 +25,12 @@ primary_region = "dfw" # Dallas — closest Fly region to Texas
   auto_start_machines = true
   min_machines_running = 0
 
+  # A live game keeps a connection open for every phone in the room. The default is 20, so a class would go past it, and
+  # the phones after that could wait for the spare machine to start. There's no hard limit on purpose.
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 200
+
   [[http_service.checks]]
     method = "GET"
     path = "/health"
