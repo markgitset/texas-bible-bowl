@@ -37,7 +37,8 @@ second site and login to maintain).
 
 1. **People, memory, daily review, Progress, and solo Find the Verse.** Section 5 onward.
 2. **Live classic game and coach's corner.** A shared screen plus phones, up to 30 players, joined with a
-   code. Speed is a small bonus the host can turn off.
+   code. Speed is a small bonus the host can turn off. Built in two halves, each with its own design: the
+   [live game](live-game.md), then the coach's corner.
 3. **Match and Put in Order.** Put in Order uses headings and events, to learn the flow of the book.
 4. **Head-to-head races,** one-on-one or teams, each at their own pace, first to 10 right. A missed question
    comes back before you can finish. Includes a Find the Verse race with paper Bibles.
