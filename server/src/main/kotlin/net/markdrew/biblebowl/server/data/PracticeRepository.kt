@@ -136,7 +136,7 @@ interface PracticeRepository : PersonHistory {
     ): AnswerResult
     /**
      * Records an answer from a live game: the person's memory moves as it would in a review as of [today], and with
-     * [countInTotals] the question's totals do too. False, changing nothing, when there's no such person any more.
+     * [countInTotals] the question's totals do too. False, changing nothing, when no account has that person any more.
      */
     fun recordGameAnswer(
         personId: String,
@@ -149,8 +149,11 @@ interface PracticeRepository : PersonHistory {
 
     /** The percentage of a live game's questions this person is expected to get right; null before their first. */
     fun expectedShare(personId: String): Int?
-    /** Kept from one season to the next. False when there's no such person any more. */
-    fun setExpectedShare(personId: String, share: Int): Boolean
+    /**
+     * Moves it, and keeps it from one season to the next. False, changing nothing, when it is no longer [from], since it
+     * may have been erased during the game, or when no account has that person any more.
+     */
+    fun moveExpectedShare(personId: String, from: Int?, to: Int): Boolean
 
     /** The days with a finished daily review. */
     fun completedDays(personId: String, studySet: String): Set<Int>
@@ -285,8 +288,9 @@ class InMemoryPracticeRepository : PracticeRepository {
 
     override fun expectedShare(personId: String): Int? = synchronized(lock) { shares[personId] }
 
-    override fun setExpectedShare(personId: String, share: Int): Boolean = synchronized(lock) {
-        shares[personId] = share
+    override fun moveExpectedShare(personId: String, from: Int?, to: Int): Boolean = synchronized(lock) {
+        if (shares[personId] != from) return false
+        shares[personId] = to
         true
     }
 

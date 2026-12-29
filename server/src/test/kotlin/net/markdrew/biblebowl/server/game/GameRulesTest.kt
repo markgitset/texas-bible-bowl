@@ -287,6 +287,8 @@ class GameRulesTest {
 
     // --- expected shares -------------------------------------------------------------
 
+    private fun GameState.sharesNow() = newShares().associate { it.personId to it.after }
+
     private fun wholeGame(questions: Int = 10, play: TestGame.() -> Unit = {}) = TestGame(questions = questions).apply {
         join("Ann", share = 60)
         join("Guest")
@@ -301,7 +303,7 @@ class GameRulesTest {
         repeat(10) { game.ask("Ann" to RIGHT, "Guest" to RIGHT, "Team" to RIGHT) }
         val before = game.scores()
         game.finish()
-        assertEquals(mapOf("p-Ann" to 65), game.state.newShares())
+        assertEquals(mapOf("p-Ann" to 65), game.state.sharesNow())
         assertEquals(before, game.scores(), "nobody's score moves with it")
         game.apply(game.state.newGame())
         assertEquals(65, game.player("Ann").members.single().share)
@@ -320,22 +322,22 @@ class GameRulesTest {
         replay.next()
         repeat(19) { replay.ask("Ann" to RIGHT) }
         replay.finish()
-        assertEquals(emptyMap(), replay.state.newShares())
+        assertEquals(emptyMap(), replay.state.sharesNow())
         replay.apply(replay.state.newGame())
         assertEquals(55, replay.player("Ann").members.single().share)
 
         val short = wholeGame(questions = 9)
         repeat(9) { short.ask("Ann" to RIGHT) }
         short.finish()
-        assertEquals(emptyMap(), short.state.newShares())
+        assertEquals(emptyMap(), short.state.sharesNow())
 
         val late = TestGame("Ben", questions = 12)
         late.ask("Ben" to RIGHT)
         late.join("Ann", share = 60)
         repeat(11) { late.ask("Ann" to RIGHT) }
-        assertEquals(emptyMap(), late.state.newShares(), "not over")
+        assertEquals(emptyMap(), late.state.sharesNow(), "not over")
         late.finish()
-        assertEquals(emptyMap(), late.state.newShares())
+        assertEquals(emptyMap(), late.state.sharesNow())
     }
 
     @Test

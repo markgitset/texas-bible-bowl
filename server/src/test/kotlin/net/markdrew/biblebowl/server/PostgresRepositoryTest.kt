@@ -526,8 +526,25 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
         val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
         val line = GameResultLine("item1", "question1", correct = false, elapsedMs = 1000)
         assertFalse(stores.practice.recordGameAnswer("nobody", "acts", line, null, today = 500, countInTotals = true))
-        assertFalse(stores.practice.setExpectedShare("nobody", 60))
+        assertFalse(stores.practice.moveExpectedShare("nobody", from = null, to = 60))
         assertEquals(emptyList(), stores.practice.questionTotals("acts"))
+    }
+
+    @Test
+    fun aGameSavesNothingForSomeoneWhoseAccountWasDeletedDuringIt() {
+        val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
+        with(stores) {
+            val parent = users.create("p@tbb.org", "Parent", null, adult = true, passwordHash = "x", roles = emptyList()).id
+            val sam = assertNotNull(people.addPerson("Sam", "2015-05-01", parent)).id
+            assertTrue(practice.moveExpectedShare(sam, from = null, to = 60))
+            // As it is for someone on a roster, whose record stays when the account that had them goes.
+            transaction(TestPostgres.db) { PeopleTable.update({ PeopleTable.id eq sam }) { it[managedByUserId] = null } }
+            practice.erase(sam)
+            val line = GameResultLine("item1", "question1", correct = false, elapsedMs = 1000)
+            assertFalse(practice.recordGameAnswer(sam, "acts", line, null, today = 500, countInTotals = true))
+            assertFalse(practice.moveExpectedShare(sam, from = null, to = 60))
+            assertFalse(practice.hasHistory(sam))
+        }
     }
 
     @Test

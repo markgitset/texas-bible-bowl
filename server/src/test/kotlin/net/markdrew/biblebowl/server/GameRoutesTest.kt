@@ -230,6 +230,23 @@ class GameRoutesTest {
     }
 
     @Test
+    fun joiningOnOneServerAndConnectingToAnotherWorksAtOnce() = gameTest {
+        val one = http
+        runTestApplication {
+            val two = serve(world, study)
+            openLobby()
+            join("Ann")
+            // The other server already shows the game, and hasn't yet heard about anyone who joins after this.
+            playerLive("Ann", two).until<PlayerViewDto> { true }
+            repeat(10) {
+                http = one
+                join("Ben$it")
+                playerLive("Ben$it", two).until<PlayerViewDto> { view -> view.name == "Ben$it" }
+            }
+        }
+    }
+
+    @Test
     fun aRestartAsksOnlyThatQuestionAgain() = gameTest {
         openLobby()
         join("Ann")
@@ -298,11 +315,24 @@ class GameRoutesTest {
     fun offMeansOffExceptForAdministrators() = gameTest(liveGames = FeatureAccess.OFF) {
         assertEquals(HttpStatusCode.Forbidden to "feature_disabled", tryCreate().refused())
         code = "12345"
-        assertEquals(LiveClose.REFUSED, live("host", hostToken).closedBecause())
+        assertEquals(LiveClose.GONE, live("host", hostToken).closedBecause())
         val admin = world.token(world.account("admin@tbb.org", "Admin", Role.ADMIN))
         code = tryCreate(admin).ok<HostViewDto>().code
         command(HostCommand.OpenLobby, admin).done()
         join("Guest")
+    }
+
+    @Test
+    fun aGameOpenWhenTheSettingGoesOffCanBeFinishedAndClosed() = gameTest {
+        openLobby()
+        join("Ann")
+        world.seasons.update(world.seasons.current().copy(liveGameAccess = FeatureAccess.OFF))
+        toChoices("Ann")
+        answer("Ann", rightChoice())
+        hostLive().until<HostViewDto> { it.phase == GamePhase.ANSWER }
+        assertEquals("feature_disabled", request(HttpMethod.Put, "/games/$code/settings", hostToken, body = settings).refused().second)
+        request(HttpMethod.Delete, "/games/$code", hostToken).done()
+        assertEquals("feature_disabled", tryCreate().refused().second)
     }
 
     @Test
@@ -349,6 +379,8 @@ class GameRoutesTest {
             "bad_reading" to kinds(ReadingDto(to, from)),
             "no_questions" to settings.copy(kinds = emptyList()),
             "bad_settings" to settings.copy(seconds = 1),
+            "bad_settings" to settings.copy(questions = -1),
+            "bad_settings" to settings.copy(questions = 51),
         )) assertEquals(HttpStatusCode.BadRequest to why, tryCreate(with = bad).refused())
         create()
         assertEquals("no_questions", request(HttpMethod.Put, "/games/$code/settings", hostToken, body = settings.copy(kinds = emptyList())).refused().second)
@@ -423,6 +455,19 @@ class GameRoutesTest {
     }
 
     @Test
+    fun aJoinThatIsFarTooBigIsRefusedBeforeItReachesTheGame() = gameTest {
+        openLobby()
+        command(HostCommand.Lock(true)).done()
+        suspend fun refusal(name: String, members: List<JoinMember>) = request(
+            HttpMethod.Post, "/games/$code/players", body = JoinRequest(key(name.take(5)), name, isTeam = true, members),
+        ).refused().second
+        assertEquals("bad_team", refusal("Team", List(11) { JoinMember("Kid$it") }))
+        assertEquals("bad_name", refusal("x".repeat(101), listOf(JoinMember("Ann"))))
+        assertEquals("bad_name", refusal("Team", listOf(JoinMember("x".repeat(101)))))
+        assertEquals("locked", refusal("Team", listOf(JoinMember("Ann"))))
+    }
+
+    @Test
     fun aKeyMustBeHardToGuess() = gameTest {
         openLobby()
         for (key in listOf("", "short", "x".repeat(200))) {
@@ -446,7 +491,7 @@ class GameRoutesTest {
         assertTrue(hostSees().players.single().signedIn)
         assertEquals("not_in_game", trySees("Pat").refused().second)
         val pat = self(family.parentToken)
-        world.practice.setExpectedShare(pat, 72)
+        world.practice.moveExpectedShare(pat, from = null, to = 72)
         join("Pat", family.parentToken, pat)
         assertEquals(72, member("Pat").share)
     }

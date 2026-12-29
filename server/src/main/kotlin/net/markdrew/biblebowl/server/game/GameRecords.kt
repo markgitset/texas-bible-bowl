@@ -6,7 +6,10 @@ import net.markdrew.biblebowl.server.data.GameResultLine
 import net.markdrew.biblebowl.server.data.HostMemory
 import net.markdrew.biblebowl.server.data.PracticeRepository
 import net.markdrew.biblebowl.server.texasToday
+import org.slf4j.LoggerFactory
 import java.time.Clock
+
+private val log = LoggerFactory.getLogger(GameRecords::class.java)
 
 /** What outlives a game: how its questions went for each signed-in player, and which ones its host has now asked. */
 class GameRecords(private val games: GameRepository, private val practice: PracticeRepository, private val clock: Clock) {
@@ -32,14 +35,27 @@ class GameRecords(private val games: GameRepository, private val practice: Pract
             val line = GameResultLine(asked.itemKey, asked.questionKey, answer.correct, answer.elapsedMs)
             for (member in player.members) {
                 val personId = member.personId ?: continue
-                practice.recordGameAnswer(personId, state.studySet, line, member.division, today, countInTotals = !player.isTeam)
+                alone(state) {
+                    practice.recordGameAnswer(personId, state.studySet, line, member.division, today, countInTotals = !player.isTeam)
+                }
             }
+        }
+    }
+
+    /** Keeps one person's part, so that failing at it doesn't lose everyone else's. Not tried again, or it might count twice. */
+    private fun alone(state: GameState, keep: () -> Unit) {
+        try {
+            keep()
+        } catch (e: Exception) {
+            log.error("Couldn't keep part of how game ${state.code} went", e)
         }
     }
 
     private fun keepGame(state: GameState) {
         if (state.isReplay) return
-        state.newShares().forEach(practice::setExpectedShare)
+        for (moved in state.newShares()) {
+            alone(state) { practice.moveExpectedShare(moved.personId, from = moved.before.takeIf { moved.isKept }, to = moved.after) }
+        }
         val memory = games.host(state.hostUserId)?.takeIf { it.studySet == state.studySet }
             ?: HostMemory(state.studySet, state.settings)
         games.remember(state.hostUserId, memory.afterGame(state.questions.map { it.asked.itemKey }))
