@@ -141,63 +141,24 @@ import kotlin.test.assertTrue
  * Run: `docker compose up -d postgres && ./gradlew :server:test`
  *
  * Concurrent runs are safe but serialized: the suite holds a Postgres advisory lock for the
- * duration of the class (see [lockSuite]), so a `:server:test` started while another is mid-class
+ * duration of the class (see [TestPostgres.lock]), so a `:server:test` started while another is mid-class
  * waits its turn instead of corrupting it (#147).
  */
 class PostgresRepositoryTest : PracticeRepositoryChecks() {
 
     companion object {
-        private val available: Boolean by lazy {
-            runCatching {
-                DriverManager.getConnection(
-                    "jdbc:postgresql://localhost:5432/biblebowl", "biblebowl", "biblebowl-dev",
-                ).close()
-            }.isSuccess
-        }
-
-        // One pool for the whole suite: every DatabaseFactory.connect() builds a fresh Hikari pool
-        // (5 eager connections) that nothing ever closes, so per-test connects leak pools until
-        // Postgres's connection cap — CI died with "FATAL: sorry, too many clients already".
-        private val db by lazy { DatabaseFactory.connect() }
-
-        // Everything on this machine shares the one dev Postgres at :5432, so two overlapping
-        // `:server:test` runs (e.g. parallel worktree sessions) interleave their per-test
-        // cleanTables sweeps with each other's test bodies — the FK-violation/deadlock bursts of
-        // issue #147. A session-level advisory lock serializes whole suite runs instead: the
-        // first cleanTables blocks until any other run's JVM releases it (in [unlockSuite], or by
-        // exiting). Held on a dedicated connection so pool churn can't drop it early.
-        private const val SUITE_LOCK_KEY = 0x7BB7E57L // "TBB TEST"
-        private var suiteLockConnection: java.sql.Connection? = null
-
-        private fun lockSuite() {
-            if (suiteLockConnection != null) return
-            val settings = DbSettings.fromEnv()
-            suiteLockConnection = DriverManager.getConnection(
-                settings.jdbcUrl, settings.user, settings.password,
-            ).also { conn ->
-                conn.createStatement().use { statement ->
-                    val locked = statement.executeQuery("SELECT pg_try_advisory_lock($SUITE_LOCK_KEY)")
-                        .use { it.next() && it.getBoolean(1) }
-                    if (!locked) {
-                        println("Another PostgresRepositoryTest run holds the suite lock — waiting for it to finish")
-                        statement.execute("SELECT pg_advisory_lock($SUITE_LOCK_KEY)")
-                    }
-                }
-            }
-        }
+        private val available get() = TestPostgres.available
+        private val db get() = TestPostgres.db
 
         @JvmStatic
         @AfterClass
-        fun unlockSuite() {
-            suiteLockConnection?.close() // closing the session releases the advisory lock
-            suiteLockConnection = null
-        }
+        fun unlockSuite() = TestPostgres.unlock()
     }
 
     @BeforeTest
     fun cleanTables() {
         if (!available) return
-        lockSuite() // before db: the pool + Flyway migration also stay inside the lock
+        TestPostgres.lock() // before db: the pool + Flyway migration also stay inside the lock
         transaction(db) {
             QuestionVotesTable.deleteAll()
             QuestionsTable.deleteAll()
