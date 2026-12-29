@@ -2,7 +2,7 @@ package net.markdrew.biblebowl.web.screens
 
 import kotlinx.coroutines.launch
 import net.markdrew.biblebowl.api.EventSiteDto
-import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.model.StandardStudySet
 import net.markdrew.biblebowl.web.Session
@@ -106,7 +106,14 @@ object AdminSeasonScreen {
         form.optionSwitch("Scoring is live (grading desk, standings, My Scores)", draft.gradingEnabled) {
             draft = draft.copy(gradingEnabled = it)
         }
-        form.practiceAccessChips()
+        form.accessChips("Practice", { draft.practiceAccess }) { draft = draft.copy(practiceAccess = it) }
+        form.accessChips("Live games", { draft.liveGameAccess }) { draft = draft.copy(liveGameAccess = it) }
+        form.child(
+            "div", "form-text mb-3",
+            "Off: only administrators can open it. By link: anyone with an account " +
+                "who has the link can open it, but it isn't in any menu. On: it's in the menus too. For live games " +
+                "this is who can host: anyone with a game's code can always join it.",
+        )
 
         form.field("Prior-year scholarship total", draft.scholarshipAmount) { draft = draft.copy(scholarshipAmount = it) }
         form.field("TBB scholarship", draft.tbbScholarshipAmount) { draft = draft.copy(tbbScholarshipAmount = it) }
@@ -346,26 +353,21 @@ object AdminSeasonScreen {
         }
     }
 
-    /** Practice launches in three steps rather than two, so families can try it before it's in the menus. */
-    private fun Element.practiceAccessChips() {
-        child("div", "mt-2 mb-3") {
-            child("label", "form-label mb-1", "Practice")
+    /** For a feature that launches in three steps rather than two, so families can try it before it's in the menus. */
+    private fun Element.accessChips(label: String, current: () -> FeatureAccess, save: (FeatureAccess) -> Unit) {
+        child("div", "mt-2") {
+            child("label", "form-label mb-1", label)
             val chips = child("div")
             fun renderChips() {
                 chips.clear()
-                val options = listOf("Off" to PracticeAccess.OFF, "By link" to PracticeAccess.BY_LINK, "On" to PracticeAccess.ON)
-                chips.chipRow(options, draft.practiceAccess) {
-                    draft = draft.copy(practiceAccess = it)
+                val options = listOf("Off" to FeatureAccess.OFF, "By link" to FeatureAccess.BY_LINK, "On" to FeatureAccess.ON)
+                chips.chipRow(options, current()) {
+                    save(it)
                     renderChips()
                     refreshDirty()
                 }
             }
             renderChips()
-            child(
-                "div", "form-text",
-                "Off: only administrators can open it. By link: anyone with an account " +
-                    "who has the link can open it, but it isn't in any menu. On: it's in the menus too.",
-            )
         }
     }
 

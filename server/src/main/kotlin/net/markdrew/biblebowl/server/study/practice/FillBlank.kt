@@ -7,6 +7,7 @@ import net.markdrew.biblebowl.api.PracticeQuestionDto
 import net.markdrew.biblebowl.generate.normalizeWS
 import net.markdrew.biblebowl.generation.review.ReviewItem
 import net.markdrew.biblebowl.model.StudyData
+import net.markdrew.biblebowl.model.VerseRange
 import net.markdrew.biblebowl.server.study.VersePlace
 import net.markdrew.chupacabra.core.DisjointRangeMap
 import kotlin.random.Random
@@ -24,6 +25,8 @@ internal class FillBlankQuestions(
     private val verses: PlacedVerses,
     private val categories: DisjointRangeMap<String>,
 ) : QuestionSource {
+
+    override val kind = PracticeKind.FILL_BLANK
 
     /** A [word] that can go missing, and what could stand in its place. */
     private class Blank(val word: String, val wrong: List<String>)
@@ -46,6 +49,9 @@ internal class FillBlankQuestions(
     override val items = byKey.map { (key, asked) ->
         ReviewItem(key, PracticeKind.FILL_BLANK, asked.places.map { it.ref.chapterRef }.distinct())
     }
+
+    override fun keysIn(reading: VerseRange): List<String> =
+        byKey.filterValues { asked -> asked.places.any { it.ref in reading } }.keys.toList()
 
     /** The word at [range] without any 's, which stays in the verse: only another possessive could fit there. */
     private fun wordAt(range: IntRange) = studyData.text.substring(range).normalizeWS().replace(possessive, "")

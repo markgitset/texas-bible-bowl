@@ -30,11 +30,12 @@ class SeasonTest {
     }
 
     @Test
-    fun aSeasonSavedBeforePracticeExistedHasItOff() {
+    fun aSeasonSavedBeforeAFeatureExistedHasItOff() {
         val json = Json { encodeDefaults = true }
-        val saved = json.encodeToJsonElement(SeasonDto.serializer(), FALLBACK_SEASON.copy(practiceAccess = PracticeAccess.ON))
-        val olderSave = JsonObject(saved.jsonObject.filterKeys { it != "practiceAccess" })
-        assertEquals(PracticeAccess.OFF, json.decodeFromJsonElement(SeasonDto.serializer(), olderSave).practiceAccess)
+        val saved = json.encodeToJsonElement(SeasonDto.serializer(), FALLBACK_SEASON.copy(practiceAccess = FeatureAccess.ON, liveGameAccess = FeatureAccess.ON))
+        val older = json.decodeFromJsonElement(SeasonDto.serializer(), JsonObject(saved.jsonObject - "practiceAccess" - "liveGameAccess"))
+        assertEquals(FeatureAccess.OFF, older.practiceAccess)
+        assertEquals(FeatureAccess.OFF, older.liveGameAccess)
     }
 
     @Test

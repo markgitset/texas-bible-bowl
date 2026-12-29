@@ -11,7 +11,7 @@ import net.markdrew.biblebowl.api.ApiError
 import net.markdrew.biblebowl.api.PersonDto
 import net.markdrew.biblebowl.api.PersonRelation
 import net.markdrew.biblebowl.api.PersonWithParticipationsDto
-import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.server.data.PeopleRepository
 import net.markdrew.biblebowl.server.data.SeasonRepository
@@ -62,7 +62,7 @@ suspend fun RoutingContext.practiceCaller(
         }
         PracticeCaller(user, seasons.current(), deviceId, person)
     }
-    val open = caller.season.practiceAccess != PracticeAccess.OFF
+    val open = caller.season.practiceAccess != FeatureAccess.OFF
     return caller.takeIf { requireFeatureEnabled(it.user, open, "Practice") }
 }
 

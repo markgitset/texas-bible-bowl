@@ -104,7 +104,7 @@ import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.api.ClaimPersonRequest
 import net.markdrew.biblebowl.api.MergePeopleRequest
-import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.PracticePeopleResponse
 import net.markdrew.biblebowl.server.data.InMemorySeasonRepository
 import net.markdrew.biblebowl.server.security.JwtService
@@ -350,7 +350,7 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
 
     private fun claiming(name: String, test: suspend Claiming.() -> Unit) {
         val stores = practiceStores() ?: run { println("Postgres not reachable — skipping"); return }
-        val open = DEFAULT_SEASON.copy(practiceAccess = PracticeAccess.ON, registrationEnabled = true)
+        val open = DEFAULT_SEASON.copy(practiceAccess = FeatureAccess.ON, registrationEnabled = true)
         val jwt = JwtService(secret = "test-secret")
         val adult = stores.users.create("val@tbb.org", name, null, adult = true, passwordHash = "x", roles = listOf(RoleGrant(Role.ADMIN)))
         testApplication {
@@ -451,7 +451,7 @@ class PostgresRepositoryTest : PracticeRepositoryChecks() {
         val stores = storesOn(Database.connect(countingTrips(trips)))
         val jwt = JwtService(secret = "test-secret")
         var seasonReads = 0
-        val season = InMemorySeasonRepository(DEFAULT_SEASON.copy(practiceAccess = PracticeAccess.ON))
+        val season = InMemorySeasonRepository(DEFAULT_SEASON.copy(practiceAccess = FeatureAccess.ON))
         val seasons = object : SeasonRepository by season {
             override fun current() = season.current().also { seasonReads++ }
         }

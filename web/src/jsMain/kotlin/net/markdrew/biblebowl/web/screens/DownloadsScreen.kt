@@ -18,7 +18,7 @@ import net.markdrew.biblebowl.api.resolveWithin
 import net.markdrew.biblebowl.api.filePath
 import net.markdrew.biblebowl.api.scopeQueryParams
 import net.markdrew.biblebowl.model.Round
-import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.StudySection
 import net.markdrew.biblebowl.generation.quiz.QuizKind
 import net.markdrew.biblebowl.web.Routes
@@ -255,7 +255,7 @@ object DownloadsScreen {
                 child("div", "flex-grow-1") {
                     child("h5", "card-title mb-1") {
                         append("Practice")
-                        if (Session.season.practiceAccess != PracticeAccess.ON) {
+                        if (Session.season.practiceAccess != FeatureAccess.ON) {
                             child("span", "badge text-bg-warning ms-2", "hidden until launch")
                         }
                     }

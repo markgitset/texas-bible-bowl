@@ -6,7 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.markdrew.biblebowl.api.AuthResponse
 import net.markdrew.biblebowl.api.FALLBACK_SEASON
-import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.SeasonDto
 import net.markdrew.biblebowl.api.UserDto
 import net.markdrew.biblebowl.api.isGlobalAdmin
@@ -59,10 +59,16 @@ object Session {
      * asks the server, which refuses while practice is off unless an administrator handed it over.
      */
     val practiceOpen: Boolean
-        get() = season.practiceAccess != PracticeAccess.OFF || isAdminPreview || PracticeDevice.isChildDevice
+        get() = season.practiceAccess != FeatureAccess.OFF || isAdminPreview || PracticeDevice.isChildDevice
 
     /** Whether menus and the study page point to practice. */
-    val practiceInMenus: Boolean get() = season.practiceAccess == PracticeAccess.ON || isAdminPreview
+    val practiceInMenus: Boolean get() = season.practiceAccess == FeatureAccess.ON || isAdminPreview
+
+    /** Whether this account may host live games. Joining one asks the server, which knows whether that game is open. */
+    val liveGamesOpen: Boolean get() = season.liveGameAccess != FeatureAccess.OFF || isAdminPreview
+
+    /** Whether menus point to live games. */
+    val liveGamesInMenus: Boolean get() = season.liveGameAccess == FeatureAccess.ON || isAdminPreview
 
     /** The season and any saved sign-in have been fetched, or have failed to be. */
     var booted = false

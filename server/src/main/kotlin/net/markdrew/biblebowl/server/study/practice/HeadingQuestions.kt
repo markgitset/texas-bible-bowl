@@ -12,6 +12,7 @@ import net.markdrew.biblebowl.model.Heading
 import net.markdrew.biblebowl.model.HeadingEvent
 import net.markdrew.biblebowl.model.NO_BOOK_FORMAT
 import net.markdrew.biblebowl.model.StudyData
+import net.markdrew.biblebowl.model.VerseRange
 import net.markdrew.biblebowl.model.VerseRef
 import net.markdrew.biblebowl.model.groupByWording
 import net.markdrew.biblebowl.model.wordingKey
@@ -49,11 +50,17 @@ private fun <T> neighbors(inOrder: List<T>, answer: T, random: Random): List<T> 
 /** Which chapter is this heading in? Chosen at first, then typed. */
 internal class HeadingQuestions(private val studyData: StudyData) : QuestionSource {
 
+    override val kind = PracticeKind.HEADING
+
     private val byKey = studyData.headingsByTitle().associateBy { it.key("H") }
 
     override val items = byKey.map { (key, places) ->
         ReviewItem(key, PracticeKind.HEADING, places.map { it.chapter }.distinct())
     }
+
+    /** By the chapter of the first place, since that is the answer. */
+    override fun keysIn(reading: VerseRange): List<String> =
+        items.filter { it.chapters.first() in reading.toChapterRange() }.map { it.key }
 
     override fun question(itemKey: String, level: Int, random: Random): PracticeQuestionDto? {
         val places = byKey[itemKey] ?: return null
@@ -101,8 +108,11 @@ internal class PlacedVerses(private val studyData: StudyData) {
 internal class WhatHappensQuestions(
     studyData: StudyData,
     private val verses: PlacedVerses,
+    findVerses: StudyVerses,
     events: List<HeadingEvent>,
 ) : QuestionSource {
+
+    override val kind = PracticeKind.WHAT_HAPPENS
 
     /** One thing to show. [alsoUnder] is every heading it's true of. */
     private class Clue(val id: String, val text: String, val reference: String, val alsoUnder: Set<String>, val note: String?)
@@ -118,10 +128,12 @@ internal class WhatHappensQuestions(
     init {
         val eventsAt = events.groupBy { it.heading }
         val versesAt = verses.byWording.flatten().filter { it.heading != null }.groupBy { it.heading?.firstVerse }
-        // Only from the chapter it begins in, which is as far as whoever is asked has surely studied.
+        // Only from the chapter it begins in, which is as far as whoever is asked has surely studied. An event further
+        // on, or whose verse can't be read, isn't used.
         fun clues(heading: Heading): List<Clue> {
-            val written = eventsAt[heading.firstVerse].orEmpty().mapIndexed { i, event ->
-                Clue("e${i + 1}", event.text, event.verse, setOf(wordingKey(heading.title)), note = null)
+            val written = eventsAt[heading.firstVerse].orEmpty().mapIndexedNotNull { i, event ->
+                if (findVerses.firstOf(event.verse)?.chapterRef != heading.chapter) null
+                else Clue("e${i + 1}", event.text, event.verse, setOf(wordingKey(heading.title)), note = null)
             }
             return written.ifEmpty { versesAt[heading.firstVerse].orEmpty().filter { it.ref.chapterRef == heading.chapter }.sortedBy { it.ref }.map(::verseClue) }
         }
@@ -135,6 +147,10 @@ internal class WhatHappensQuestions(
             ReviewItem(places.key("W"), PracticeKind.WHAT_HAPPENS, usable.map { it.chapter }.distinct())
         }
     }
+
+    /** By the chapter of the first place, since that is where its clues come from. */
+    override fun keysIn(reading: VerseRange): List<String> =
+        items.filter { it.chapters.first() in reading.toChapterRange() }.map { it.key }
 
     private fun verseClue(verse: VersePlace): Clue {
         val places = verses.placesOf(verse.ref)

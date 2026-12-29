@@ -146,6 +146,7 @@ connections.
 
 - **Someone new starts from their division:†** Elementary 55%, Junior 70%, Senior 80%, Adult 85%. A child too young for a
   division starts at 50%.
+- **It carries over from one season to the next,** and keeps moving with each game.
 - **It moves slowly:†** at most 5 percentage points a game, and only for games of 10 or more questions played alone.
   Only live games change it, since daily review deliberately asks what someone finds hard.
 - **Guests start at none.** The host can tap a name in the lobby to give a small, medium or large one: +1,000, +2,000 or
@@ -178,8 +179,8 @@ connections.
 - Anyone who can't open Practice, because its own launch setting is off for them, plays like a guest.†
 - A game doesn't count toward the streak.† The streak is for the daily review.
 - **Nothing is kept about guests.** Names, answers and scores are erased when the host closes the game, or two hours after
-  the last activity.† Kept: each signed-in player's expected share right, the host's settings, and which questions the
-  host's last two games asked, with no names. No game history is kept.
+  the last activity.† Kept: each signed-in player's expected share right, which stays when a season's practice is erased,
+  the host's settings, and which questions the host's last two games asked, with no names. No game history is kept.
 - Deleting an account or a person erases theirs. The privacy page changes in the same release, including what a guest
   gives and how soon it goes.
 
@@ -187,8 +188,9 @@ connections.
 
 - **A phone drops out:** it reconnects by itself with its name, score and place, even after its page is closed and opened.
 - **The big screen drops out:** the game waits. The host reopens it from the Host page, on any computer.
-- **The site is updated mid-game:** the game is saved after every question. Devices reconnect once the server is back,
-  usually in under a minute, and only the question in progress is asked again.
+- **A server machine stops, or the site is updated, mid-game:** every answer is saved as it arrives. If another machine
+  is running, devices move to it in a second or two and the game goes on. If none is, they reconnect once one is back,
+  usually in under a minute, and the question in progress waits for the host to tap **Ask it again**.
 - **The server is asleep:** opening the Host or Play page wakes it, which takes about 40 seconds, and the page says so if
   someone is left waiting.
 - **Someone guesses codes:** a code works only while its game is open, and too many wrong codes are slowed down. Only wrong
@@ -202,9 +204,11 @@ connections.
   screen, at most 20 verses at a time.
 - **Any season's book,** and sets with several books.
 - **Children's names** never go to another company, and appear only inside the game.
-- **Launch setting:** a separate one for live games, Off, By link or On, as Practice has.
-- **One server holds each game,** so confirm that the site runs on exactly one machine, and that it doesn't go to sleep
-  while a game is connected.
+- **Launch setting:** a separate one for live games, Off, By link or On, as Practice has. It says who can host.
+  Anyone with an open game's code can join it, so an admin can try one with guests while it is Off.
+- **Any number of server machines.** Production has two, and the hosting company stops a spare one whenever it likes,
+  even with a game's devices connected to it. So no machine owns a game: the game lives in the database, any machine can
+  serve any device, and a change made through one reaches devices on another within about half a second.
 
 ## 11. Left to the builder
 

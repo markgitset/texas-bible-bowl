@@ -21,7 +21,7 @@ import net.markdrew.biblebowl.api.ApiError
 import net.markdrew.biblebowl.api.CreateCongregationRequest
 import net.markdrew.biblebowl.api.Gender
 import net.markdrew.biblebowl.api.ParticipantDto
-import net.markdrew.biblebowl.api.PracticeAccess
+import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.PracticeDeviceResponse
 import net.markdrew.biblebowl.api.PracticePeopleResponse
 import net.markdrew.biblebowl.api.PracticePersonDto
@@ -63,7 +63,7 @@ private val passwordHash = Passwords.hash(PASSWORD) // slow on purpose, so once 
 
 /** An app with practice in it, and shorthand for calling it. */
 internal class PracticeWorld(
-    access: PracticeAccess = PracticeAccess.ON,
+    access: FeatureAccess = FeatureAccess.ON,
     studySet: String = "acts",
     val clock: MovingClock = MovingClock(Instant.now()),
 ) {
