@@ -476,7 +476,7 @@ class GameRulesTest {
     private fun TestGame.reveals(): List<List<Int>> = buildList {
         add(state.podium().map { it.place })
         while (state.phaseEndsAt != null) {
-            pass(4_000)
+            pass(2_000)
             add(state.podium().map { it.place })
         }
     }

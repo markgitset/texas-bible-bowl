@@ -378,7 +378,8 @@ This renders the real pipeline without hitting Crossway.
   which `asking` it was for, so a late one can't count for something else.
   On the web, `#host` sets a game up, `#host/game` is the big screen and `#play` is a player's device (`/play` on the site
   leads there). `LiveView` (`:client`) keeps a page up to date over a socket or by asking, and `GameSeat` keeps a player's
-  place across reloads. The big screen never scrolls: it is measured in `--u` (`app.css`) and long text is shrunk to fit.
+  place across reloads. `GameMusic` plays the big screen's tunes, whose sources, licences and required credit are in
+  `web/src/jsMain/resources/audio/README.md`. The big screen never scrolls: it is measured in `--u` (`app.css`) and long text is shrunk to fit.
 - **Password-reset email** (`POST /auth/forgot-password` → 6-digit code): outbound SMTP is
   configured entirely by env vars (`SMTP_HOST`/`SMTP_USERNAME`/`SMTP_PASSWORD`, optional
   `SMTP_PORT`=587 and `SMTP_FROM`=username — fly secrets in prod). Unset → `LogOnlyEmailService`

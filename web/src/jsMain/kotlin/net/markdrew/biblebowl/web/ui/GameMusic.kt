@@ -20,6 +20,7 @@ private const val FADE_STEP = 0.1
 class GameMusic {
     private val players = mutableMapOf<GameTune, HTMLAudioElement>()
     private var tune: GameTune? = null
+    private var placesShown = 0
     private var hasBegun = false
     private var clockEnds = 0.0
     private var clockSeconds = 1
@@ -30,19 +31,21 @@ class GameMusic {
     private val ticking = window.setInterval({ tick() }, TICK_MS)
 
     /** A browser may refuse to play anything until the page has been touched, as when it has just been loaded again. */
-    private val onTouch: (Event) -> Unit = { tune?.let { resume(it) } }
+    private val onTouch: (Event) -> Unit = { tune?.takeIf { it.loops }?.let { resume(it) } }
 
     init {
         document.addEventListener("click", onTouch)
         document.addEventListener("keydown", onTouch)
+        GameTune.entries.forEach { playerOf(it) } // fetched now, to be there when their moment comes
     }
 
-    /** Changes to [new], or fades to silence. */
-    fun play(new: GameTune?) {
+    /** Changes to [new], or fades to silence. The drums start over for each place the podium shows. */
+    fun play(new: GameTune?, places: Int) {
         val isFirst = !hasBegun
         hasBegun = true
-        if (new == tune) return
+        if (new == tune && (new != GameTune.DRUMROLL || places == placesShown)) return
         tune = new
+        placesShown = places
         // A page loaded again when the winners are already up has nothing to announce.
         if (new == null || (isFirst && !new.loops)) return
         val player = playerOf(new)
@@ -74,6 +77,7 @@ class GameMusic {
     private fun playerOf(tune: GameTune): HTMLAudioElement = players.getOrPut(tune) {
         (document.createElement("audio") as HTMLAudioElement).apply {
             src = "audio/${tune.name.lowercase()}.mp3"
+            preload = "auto"
             loop = tune.loops
             muted = isMuted
         }

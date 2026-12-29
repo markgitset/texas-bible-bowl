@@ -4,7 +4,7 @@ import net.markdrew.biblebowl.api.GamePhase
 
 /** What the big screen plays. [loops] is false for one that ends by itself. */
 enum class GameTune(val loops: Boolean) {
-    LOBBY(true), THINKING(true), DRUMROLL(true), FANFARE(false)
+    LOBBY(true), THINKING(true), DRUMROLL(false), FANFARE(false)
 }
 
 /** The tune for a moment of the game, or null while someone may be reading a question aloud or talking about its answer. */

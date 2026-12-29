@@ -151,7 +151,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         if (!::stage.isInitialized) build()
         view = new
         new.remainingMs?.let { music.clock(it, new.settings.seconds) }
-        music.play(gameTune(new.phase, winnersShown = new.awards != null))
+        music.play(gameTune(new.phase, winnersShown = new.awards != null), new.podium.size)
         val key = listOf(new.phase, new.asking, new.podium.size, new.awards != null)
         val names = listOf(new.top, new.podium, new.awards)
         if (key != sceneKey || names != namesKey) {
