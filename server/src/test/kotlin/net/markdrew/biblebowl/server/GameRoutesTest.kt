@@ -211,6 +211,20 @@ class GameRoutesTest {
     }
 
     @Test
+    fun aPhoneHearsWhenTheCountdownToTheNextQuestionStartsAndStops() = gameTest {
+        openLobby()
+        join("Ann")
+        val ann = playerLive("Ann")
+        toChoices("Ann")
+        answer("Ann", rightChoice())
+        assertNull(ann.until<PlayerViewDto> { it.phase == GamePhase.ANSWER }.remainingMs)
+        command(HostCommand.Auto(true)).done()
+        ann.until<PlayerViewDto> { it.remainingMs != null }
+        command(HostCommand.Hold).done()
+        ann.until<PlayerViewDto> { it.remainingMs == null }
+    }
+
+    @Test
     fun aGameWorksWithItsHostOnOneServerAndPlayersOnAnother() = gameTest {
         val one = http
         runTestApplication {

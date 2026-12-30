@@ -68,6 +68,7 @@ import net.markdrew.biblebowl.api.ModerateQuestionRequest
 import net.markdrew.biblebowl.api.MyPeopleResponse
 import net.markdrew.biblebowl.api.MyRegistrationResponse
 import net.markdrew.biblebowl.api.MyScoresResponse
+import net.markdrew.biblebowl.api.LIVE_SILENCE_MS
 import net.markdrew.biblebowl.api.PLAYER_KEY_HEADER
 import net.markdrew.biblebowl.api.PRACTICE_DEVICE_PERSON
 import net.markdrew.biblebowl.api.PassageDto
@@ -136,7 +137,7 @@ expect fun createHttpClient(): HttpClient
  */
 internal const val BACKEND_REQUEST_TIMEOUT_MS: Long = 30_000L
 
-/** The server says something at least every five seconds, so this long without a word means that the connection is gone. */
+/** How long to wait for a live connection, or a view asked for, before trying again. */
 private const val LIVE_WAIT_MS = 12_000L
 
 /**
@@ -1203,7 +1204,7 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
         try {
             session.send(Frame.Text(first))
             while (true) {
-                val next = withTimeoutOrNull(LIVE_WAIT_MS) { session.incoming.receiveCatching().getOrNull() } ?: return
+                val next = withTimeoutOrNull(LIVE_SILENCE_MS) { session.incoming.receiveCatching().getOrNull() } ?: return
                 val text = (next as? Frame.Text)?.readText().orEmpty()
                 if (text.isNotEmpty()) onView(liveJson.decodeFromString(text))
             }

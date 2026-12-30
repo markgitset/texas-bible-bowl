@@ -147,7 +147,7 @@ fun Element.chapterChips(
 fun questionScopeLabel(q: QuestionDto): String? = q.scopeLabel(Session.season.eventScripture)
 
 /** A Bootstrap switch row, label on the left. */
-fun Element.optionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun Element.optionSwitch(label: String, checked: Boolean, note: String? = null, onChange: (Boolean) -> Unit) {
     val id = "tbb-switch-${nextControlId++}"
     child("div", "form-check form-switch mb-2") {
         val input = child("input", "form-check-input") as HTMLInputElement
@@ -157,5 +157,9 @@ fun Element.optionSwitch(label: String, checked: Boolean, onChange: (Boolean) ->
         input.checked = checked
         input.addEventListener("change", { onChange(input.checked) })
         child("label", "form-check-label", label) { setAttribute("for", id) }
+        note?.let {
+            child("div", "small text-muted", it) { this.id = "$id-note" }
+            input.setAttribute("aria-describedby", "$id-note")
+        }
     }
 }

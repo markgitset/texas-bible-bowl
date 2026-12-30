@@ -11,11 +11,29 @@ data class VerseDto(val bookCode: String, val chapter: Int, val verse: Int)
 @Serializable
 data class ReadingDto(val from: VerseDto, val to: VerseDto)
 
-/** One kind of question in a live game, and what it may ask about. Headings and what happens use every chapter that [reading] touches. */
+/** How much of the study set a kind of question asks about. */
 @Serializable
-data class GameKindDto(val kind: PracticeKind, val on: Boolean, val reading: ReadingDto)
+enum class GameScope {
+    /** This week's reading. */
+    WEEK,
+    /** From the first verse of the set through the end of this week's reading. */
+    CUMULATIVE,
+    /** The whole set. */
+    ALL,
+}
 
-/** How a host wants a live game. [reading] is this week's, and each of [kinds] has its own beside it. */
+/** Usually headings and what happens ask about everything so far, and the rest about this week. */
+val PracticeKind.usualScope: GameScope
+    get() = if (this == PracticeKind.HEADING || this == PracticeKind.WHAT_HAPPENS) GameScope.CUMULATIVE else GameScope.WEEK
+
+/**
+ * One kind of question in a live game, and the verses it may ask about, which the host's page works out from [scope].
+ * Headings and what happens use every chapter that [reading] touches.
+ */
+@Serializable
+data class GameKindDto(val kind: PracticeKind, val on: Boolean, val reading: ReadingDto, val scope: GameScope = kind.usualScope)
+
+/** How a host wants a live game. [reading] is this week's. */
 @Serializable
 data class GameSettingsDto(
     val reading: ReadingDto,
@@ -234,6 +252,15 @@ data class GameAnswerRequest(val asking: Int, val choice: Int, val elapsedMs: Lo
 
 /** The header a player's device sends its key in. */
 const val PLAYER_KEY_HEADER = "X-Player-Key"
+
+/** A live connection says something at least this often, even when nothing has changed. */
+const val LIVE_BEAT_MS = 2_000L
+
+/**
+ * This long without a word means that a live connection is gone, whether or not it was closed. Well under the shortest of
+ * [GAME_SECONDS], so that whoever was on it can still answer.
+ */
+const val LIVE_SILENCE_MS = 6_000L
 
 /** Why the server closed a live connection for good. Any other reason means try again. */
 object LiveClose {

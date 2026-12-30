@@ -13,7 +13,7 @@ private const val MUTED_KEY = "tbb.gameMusicMuted"
 private const val VOLUME = 0.6
 private const val TICK_MS = 50
 private const val FADE_TICKS = 6
-private const val OVERDUE_MS = 4_000 // later than any answer the server still takes
+private const val OVERDUE_MS = 4_000 // the answer would be up by now, so the connection must be gone
 
 /**
  * The big screen's music, from audio/<tune>.mp3 (audio/README.md says where each came from). A game goes on without it
@@ -24,10 +24,12 @@ class GameMusic {
     /** How far each tune has faded, counted here because an iPad ignores a player's volume. */
     private val faded = mutableMapOf<GameTune, Int>()
     private val unlocked = mutableSetOf<GameTune>()
+    /** What the game last called for, and what is playing now, which goes on to something else when a tune ends. */
+    private var called: GameTune? = null
     private var tune: GameTune? = null
     private var placesShown = 0
     private var hasBegun = false
-    private var clockEnds = 0.0
+    private var clockEnds: Double? = null
     private var clockSeconds = 1
 
     var isMuted = runCatching { localStorage.getItem(MUTED_KEY) }.getOrNull() != null
@@ -60,11 +62,17 @@ class GameMusic {
     fun play(new: GameTune?, places: Int) {
         val isFirst = !hasBegun
         hasBegun = true
-        if (new == tune && (new != GameTune.DRUMROLL || places <= placesShown)) return
-        tune = new
+        if (new == called && (new != GameTune.DRUMROLL || places <= placesShown)) return
+        called = new
         placesShown = places
         // A page loaded again when the winners are already up has nothing to announce.
-        if (new == null || (isFirst && new == GameTune.FANFARE)) return
+        change(if (isFirst && new == GameTune.FANFARE) new.next else new)
+    }
+
+    private fun change(new: GameTune?) {
+        if (new == tune && new?.loops == true) return
+        tune = new
+        if (new == null) return
         val player = playerOf(new)
         player.currentTime = 0.0
         player.volume = VOLUME
@@ -73,9 +81,9 @@ class GameMusic {
         resume(new)
     }
 
-    /** Keeps the thinking tune in step with the question's clock. */
-    fun clock(remainingMs: Long, seconds: Int) {
-        clockEnds = nowMs() + remainingMs
+    /** Keeps the thinking tune in step with the question's clock; null while none is running. */
+    fun clock(remainingMs: Long?, seconds: Int) {
+        clockEnds = remainingMs?.let { nowMs() + it }
         clockSeconds = seconds
     }
 
@@ -110,9 +118,8 @@ class GameMusic {
     }
 
     private fun tick() {
-        val remainingMs = clockEnds - nowMs()
-        // The connection is gone, or the answer would be up by now.
-        if (tune == GameTune.THINKING && remainingMs < -OVERDUE_MS) tune = null
+        // Over, or the browser refused it.
+        tune?.takeIf { it.next != null && playerOf(it).paused }?.let { change(it.next) }
         for ((each, player) in players) {
             if (each == tune || player.paused) continue
             val ticks = (faded[each] ?: 0) + 1
@@ -120,7 +127,8 @@ class GameMusic {
             if (ticks < FADE_TICKS) player.volume = VOLUME * (FADE_TICKS - ticks) / FADE_TICKS else player.pause()
         }
         if (tune == GameTune.THINKING) {
-            players[GameTune.THINKING]?.playbackRate = thinkingSpeed(remainingMs.toLong(), clockSeconds)
+            val remainingMs = clockEnds?.let { it - nowMs() }?.takeIf { it > -OVERDUE_MS }
+            playerOf(GameTune.THINKING).playbackRate = if (remainingMs == null) 1.0 else thinkingSpeed(remainingMs.toLong(), clockSeconds)
         }
     }
 }

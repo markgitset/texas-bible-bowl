@@ -71,6 +71,34 @@ class GameClock(parent: Element, private val totalMs: Int) {
     }
 }
 
+/** Says how soon the game goes on by itself, and nothing while it waits for the host. */
+class NextIn(parent: Element, private val what: String, classes: String) {
+    private val line = parent.child("div", "tbb-next-in $classes") { setAttribute("role", "timer") }
+    private var endsAt: Double? = null
+
+    init {
+        tick()
+    }
+
+    fun set(remainingMs: Long?) {
+        endsAt = remainingMs?.let { nowMs() + it }
+        draw()
+    }
+
+    private fun draw() {
+        val seconds = endsAt?.let { ceil((it - nowMs()) / 1000).toInt().coerceAtLeast(0) }
+        val text = if (seconds == null) "" else "$what in $seconds"
+        if (line.textContent != text) line.textContent = text
+    }
+
+    private fun tick() {
+        window.setTimeout({ if (line.isOnPage) { draw(); tick() } }, 100)
+    }
+}
+
+/** What comes after the answer to question [number] of [total]. */
+fun afterAnswer(number: Int, total: Int): String = if (number == total) "The winners" else "Next question"
+
 /** Makes this element's text as large as fits it, from [largest] down to [smallest], in the big screen's units. */
 fun HTMLElement.fitText(largest: Double, smallest: Double) {
     var size = largest

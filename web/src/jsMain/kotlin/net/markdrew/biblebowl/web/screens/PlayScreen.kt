@@ -23,7 +23,9 @@ import net.markdrew.biblebowl.web.clear
 import net.markdrew.biblebowl.web.errorLine
 import net.markdrew.biblebowl.web.friendlyError
 import net.markdrew.biblebowl.web.ui.GameClock
+import net.markdrew.biblebowl.web.ui.NextIn
 import net.markdrew.biblebowl.web.ui.ScreenKeys
+import net.markdrew.biblebowl.web.ui.afterAnswer
 import net.markdrew.biblebowl.web.ui.askLine
 import net.markdrew.biblebowl.web.ui.chipRow
 import net.markdrew.biblebowl.web.ui.choiceColor
@@ -351,7 +353,11 @@ object PlayScreen {
                 )
                 GamePhase.READING -> if (question != null) reading(view, question)
                 GamePhase.ANSWERING -> if (question != null) answering(view, question)
-                GamePhase.ANSWER -> view.result?.let { result(view, it) } ?: message("You're in, ${view.name}", "The next question is coming.")
+                GamePhase.ANSWER -> {
+                    view.result?.let { result(view, it) } ?: message("You're in, ${view.name}", "The next question is coming.")
+                    val next = NextIn(scene, afterAnswer(view.number, view.total), "text-center fs-3 mt-3")
+                    refresh = { next.set(it.remainingMs) }
+                }
                 GamePhase.INTERRUPTED -> message("Hold on", "That question was interrupted. The host will ask it again.")
                 GamePhase.PODIUM -> if (finish != null) finished(finish) else message("Watch the big screen", "Here come the winners.")
             }
@@ -437,7 +443,7 @@ object PlayScreen {
             val right = result.right
             val title = when (right) {
                 true -> "Right! +${points(result.points)}"
-                false -> "Not this time"
+                false -> "✗ Not this time"
                 null -> "No answer in time"
             }
             val ahead = view.ahead
@@ -445,7 +451,7 @@ object PlayScreen {
                 null -> "Your place is hidden until the podium."
                 else -> "You're in ${ordinal(place)} place" + if (ahead == null) "." else ", ${points(ahead.points)} behind ${ahead.name}."
             }
-            scene.child("div", "tbb-play-result" + if (right == true) " tbb-play-right" else "") {
+            scene.child("div", "tbb-play-result" + when (right) { true -> " tbb-play-right"; false -> " tbb-play-wrong"; null -> "" }) {
                 child("h1", "h2", title)
                 if (right != true) {
                     child("p", "mb-0") {
@@ -455,7 +461,7 @@ object PlayScreen {
                 }
             }
             scene.child("p", "text-center fs-5 mt-3", standing)
-            spoken.textContent = "$title. " + (if (right == true) "" else "The answer is ${choiceLetter(result.correctChoice)}, ${result.answer}. ") + standing
+            spoken.textContent = "${title.removePrefix("✗ ")}. " + (if (right == true) "" else "The answer is ${choiceLetter(result.correctChoice)}, ${result.answer}. ") + standing
         }
 
         private fun finished(finish: PlayerFinishDto) {

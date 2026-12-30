@@ -40,31 +40,32 @@ connections.
 ## 3. Hosting
 
 - **Any signed-in adult can host,†** at home or in class. No coach role is needed.
-- The host enters **this week's reading once,** as verses. Each kind of question uses it differently:
+- The host enters **this week's reading once,** as verses. Each kind of question then asks about one of three things:
+  **this week** (the reading), **cumulative** (the first verse of the set through the end of the reading) or the
+  **entire study set.** There is nothing else to set for a kind. At first:
 
-| Kind | Comes from | On at first |
+| Kind | Asks about | On |
 |---|---|---|
-| Chapter headings | Every chapter through the week's | Yes |
-| What happens | Every chapter through the week's † | Yes |
-| Study guide questions | Only the verses read | Yes |
-| Fill in the blank | Only the verses read † | No |
+| Chapter headings | Cumulative | Yes |
+| What happens | Cumulative † | Yes |
+| Study guide questions | This week | Yes |
+| Fill in the blank | This week † | No |
 
 ```
- This week:   Acts  9:1  to  9:31
+ This week's reading:   Acts  9:1  to  9:31
 
- [✓] Chapter headings         chapters 1–9
- [✓] What happens             chapters 1–9
- [✓] Study guide questions    9:1–31
- [ ] Fill in the blank        9:1–31
-
- Questions:  20        Speed bonus: on
- Pace: I tap Next      Head starts: on
+ [✓] Chapter headings
+     Given a chapter heading, select the chapter in which it begins.
+     ( This week ) (•Cumulative•) ( Entire study set )   Acts 1–9
+ ...
+ Questions:  20        Extra points for speed: on
+ Pace: Wait for me     Head starts: on
 
  [Preview questions]                 [Start]
 ```
 
-- The host can tick any mix of kinds and change the range for any line. Headings use whole chapters even when the
-  reading stops partway through one.
+- The host can tick any mix of kinds. Each says in a line what it asks, and so do the speed points and head starts.
+  Headings and what happens use whole chapters even when the reading stops partway through one.
 - **Order:** headings, then what happens, then details, then fill in the blank.
 - **How many of each:†** an even split, with any extra going to the earlier kinds. If one kind runs short, the others
   fill in. If there aren't enough altogether, the page says how many there are and the game is shorter.
@@ -112,10 +113,12 @@ connections.
 ```
 
 - **Wrong answers appear as counts only.** Nobody's miss is named on the big screen.
+- **Right is green with a check, wrong is red with a cross,** on the phones and the big screen.
 - **Each phone privately shows** whether its player was right, the right answer, their score and place, and how far
   behind the next player they are.
 - **The host taps Next by default,** so there is always time to discuss. Auto can be switched on or off during the game:
-  it moves on after about 5 seconds when most were right and about 12 when most missed. The host can always pause.
+  it moves on after about 5 seconds when most were right and about 12 when most missed. The host can always pause. The big screen and
+  every phone count down to the next question.
 - **Phones show the full question and choices,** including the verse when the question is built from one. That is one
   verse at a time, so guests see it too. "Show the verses" opens a whole passage, so it stays on the big screen.
 
@@ -157,8 +160,10 @@ connections.
 ## 7. Music and the podium
 
 - Music plays **only from the big screen:** a lobby tune, a thinking tune that builds as time runs out, a drumroll and a
-  podium fanfare. The host can mute it. Phones make no sound.† It is quiet while a question is read and while its answer
-  is discussed.† The podium takes two seconds a place, with the drums building for each.
+  podium fanfare. The host can mute it. Phones make no sound.†
+- **It never stops during a game:** the thinking tune goes on through the reading, the clock and the answer, quickening
+  only as time runs out, and the lobby tune follows the fanfare. The podium takes two
+  seconds a place, with the drums building for each.
 - Tracks must be free to use here without a fee, with the licence and source recorded beside the files. **Mark and his
   kids pick them** from a few choices.
 - **Third place is revealed first, then second, then first.** Two awards ignore head starts and can go to anyone: most
@@ -191,7 +196,7 @@ connections.
 - **A phone drops out:** it reconnects by itself with its name, score and place, even after its page is closed and opened.
 - **The big screen drops out:** the game waits, the podium included. The host reopens it from the Host page, on any computer.
 - **A server machine stops, or the site is updated, mid-game:** every answer is saved as it arrives. If another machine
-  is running, devices move to it in a second or two and the game goes on. If none is, they reconnect once one is back,
+  is running, devices move to it in a second or two and the game goes on. A connection left hanging takes six seconds. If none is, they reconnect once one is back,
   usually in under a minute, and the question in progress waits for the host to tap **Ask it again**.
 - **The server is asleep:** opening the Host or Play page wakes it, which takes about 40 seconds, and the page says so if
   someone is left waiting.

@@ -36,6 +36,7 @@ import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.HostCommand
 import net.markdrew.biblebowl.api.HostHomeDto
 import net.markdrew.biblebowl.api.JoinRequest
+import net.markdrew.biblebowl.api.LIVE_BEAT_MS
 import net.markdrew.biblebowl.api.LiveClose
 import net.markdrew.biblebowl.api.PLAYER_KEY_HEADER
 import net.markdrew.biblebowl.api.PassageDto
@@ -100,9 +101,6 @@ import kotlin.random.Random
 
 /** How long a live connection may take to say who it is. */
 private const val FIRST_MESSAGE_MS = 5_000L
-
-/** How often a live connection says something, if only an empty message. */
-private const val STILL_HERE_MS = 5_000L
 
 private val KEY_LENGTHS = 16..100
 
@@ -367,7 +365,7 @@ fun Route.gameRoutes(
         if (user == null || !user.adult) return@webSocket close(CloseReason(LiveClose.REFUSED, "Not allowed"))
         call.lookAs(user) ?: return@webSocket close(CloseReason(LiveClose.GONE, gameOver.message))
         val views = live.watch(call.code, HOST_SCREEN).map { look ->
-            look.state.takeIf { it.hostUserId == user.id }?.hostView(clock.millis(), look.connected)
+            look.state.takeIf { it.hostUserId == user.id }?.let { it.hostView(clock.millis(), look.connected) to it.phaseEndsAt }
         }
         show(views) { it.copy(remainingMs = null) }
     }
@@ -377,7 +375,7 @@ fun Route.gameRoutes(
         val player = live.look(call.code)?.state?.playerWith(key)
             ?: return@webSocket close(CloseReason(LiveClose.GONE, notInGame.message))
         // By key each time, so that a key stops working once the player is removed or has moved to another device.
-        show(live.watch(call.code, player.id).map { it.state.viewFor(key, clock.millis()) }) { it.copy(remainingMs = null) }
+        show(live.watch(call.code, player.id).map { (it.state.viewFor(key, clock.millis()) ?: return@map null) to it.state.phaseEndsAt }) { it.copy(remainingMs = null) }
     }
 }
 
@@ -417,19 +415,19 @@ private fun hostBy(token: String, users: UserRepository, jwt: JwtService): UserR
 }
 
 /**
- * Sends [views] for as long as this stays connected, leaving out any that is the same as the last one by [content]. A
- * null, or the end of them, means that there will never be another, and closes the connection for good.
+ * Sends [views], each with when its phase ends, for as long as this stays connected, leaving out any that is the same as
+ * the last one by both [content] and that time. A null, or the end of them, means that there will never be another, and closes the connection for good.
  */
-private suspend inline fun <reified V : Any> DefaultWebSocketServerSession.show(views: Flow<V?>, crossinline content: (V) -> V) {
+private suspend inline fun <reified V : Any> DefaultWebSocketServerSession.show(views: Flow<Pair<V, Long?>?>, crossinline content: (V) -> V) {
     val sending = launch {
-        views.takeWhile { it != null }.filterNotNull().distinctUntilChangedBy { content(it) }
-            .collect { send(Frame.Text(json.encodeToString(it))) }
+        views.takeWhile { it != null }.filterNotNull().distinctUntilChangedBy { (view, endsAt) -> content(view) to endsAt }
+            .collect { (view) -> send(Frame.Text(json.encodeToString(view))) }
         close(CloseReason(LiveClose.GONE, gameOver.message))
     }
     // A phone that loses its connection often isn't told. Hearing nothing at all is how it knows.
     val stillHere = launch {
         while (true) {
-            delay(STILL_HERE_MS)
+            delay(LIVE_BEAT_MS)
             send(Frame.Text(""))
         }
     }
