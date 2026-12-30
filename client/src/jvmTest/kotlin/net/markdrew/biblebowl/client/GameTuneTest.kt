@@ -27,8 +27,13 @@ class GameTuneTest {
     }
 
     @Test
-    fun theLobbyTuneFollowsTheFanfare() {
+    fun somethingFollowsEveryTuneThatEnds() {
         assertEquals(GameTune.LOBBY, GameTune.FANFARE.next)
+        for (tune in GameTune.entries) {
+            assertEquals(tune.lastsMs == null, tune.next == null, "$tune")
+            assertEquals(tune.lastsMs == null, tune.loops, "$tune")
+            assertTrue(tune.next?.loops != false, "$tune")
+        }
     }
 
     @Test

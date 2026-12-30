@@ -5,6 +5,7 @@ import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.PracticeKind
 import net.markdrew.biblebowl.api.ReadingDto
 import net.markdrew.biblebowl.api.VerseDto
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -51,6 +52,34 @@ class GameSetupTest {
         assertEquals(ReadingDto(acts(3, 1), acts(3, 26)), moved.readingOf(PracticeKind.HEADING))
         assertEquals(ReadingDto(acts(1, 1), VerseDto("ROM", 1, 32)), moved.readingOf(PracticeKind.DETAIL))
         assertEquals(ReadingDto(acts(1, 1), acts(3, 26)), moved.readingOf(PracticeKind.WHAT_HAPPENS))
+    }
+
+    @Test
+    fun settingsSavedBeforeScopesGetTheUsualOnes() {
+        val week = """{"from":{"bookCode":"ACT","chapter":2,"verse":14},"to":{"bookCode":"ACT","chapter":3,"verse":10}}"""
+        val own = """{"from":{"bookCode":"ACT","chapter":3,"verse":1},"to":{"bookCode":"ACT","chapter":3,"verse":2}}"""
+        val saved = Json.decodeFromString<GameSettingsDto>(
+            """{"reading":$week,"kinds":[{"kind":"HEADING","on":true,"reading":$own},{"kind":"DETAIL","on":false,"reading":$own}],"questions":7}""",
+        )
+        val game = setup.startingFrom(saved)
+        assertEquals(ReadingDto(acts(1, 1), acts(3, 26)), game.readingOf(PracticeKind.HEADING))
+        assertEquals(ReadingDto(acts(2, 14), acts(3, 10)), game.readingOf(PracticeKind.DETAIL))
+        assertEquals(listOf(true, false), game.kinds.map { it.on })
+        assertEquals(7, game.questions)
+    }
+
+    @Test
+    fun settingsFromAnotherStudySetKeepAllButTheVerses() {
+        val genesis = ReadingDto(VerseDto("GEN", 1, 1), VerseDto("GEN", 2, 3))
+        val first = setup.firstGame()
+        val saved = setup.withScope(first, PracticeKind.DETAIL, GameScope.ALL).let { settings ->
+            settings.copy(reading = genesis, questions = 7, kinds = settings.kinds.map { it.copy(reading = genesis) })
+        }
+        val game = setup.startingFrom(saved)
+        assertEquals(first.reading, game.reading)
+        assertEquals(ReadingDto(acts(1, 1), VerseDto("ROM", 1, 32)), game.readingOf(PracticeKind.DETAIL))
+        assertEquals(7, game.questions)
+        assertEquals(first, setup.startingFrom(null))
     }
 
     @Test

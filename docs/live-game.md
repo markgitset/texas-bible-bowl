@@ -196,8 +196,9 @@ connections.
 - **A phone drops out:** it reconnects by itself with its name, score and place, even after its page is closed and opened.
 - **The big screen drops out:** the game waits, the podium included. The host reopens it from the Host page, on any computer.
 - **A server machine stops, or the site is updated, mid-game:** every answer is saved as it arrives. If another machine
-  is running, devices move to it in a second or two and the game goes on. A connection left hanging takes six seconds. If none is, they reconnect once one is back,
-  usually in under a minute, and the question in progress waits for the host to tap **Ask it again**.
+  is running, devices move to it in a second or two and the game goes on. If none is, they reconnect once one is back,
+  usually in under a minute, and the question in progress waits for the host to tap **Ask it again**. A connection that
+  dies without closing takes six seconds to notice.
 - **The server is asleep:** opening the Host or Play page wakes it, which takes about 40 seconds, and the page says so if
   someone is left waiting.
 - **Someone guesses codes:** a code works only while its game is open, and too many wrong codes are slowed down. Only wrong

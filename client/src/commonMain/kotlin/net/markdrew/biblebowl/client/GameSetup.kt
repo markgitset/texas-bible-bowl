@@ -22,6 +22,14 @@ class GameSetup(val chapters: List<VerseDto>) {
         )
     }
 
+    /** [saved] settings brought up to date, or a first game's. This week's reading starts over when it isn't in this study set. */
+    fun startingFrom(saved: GameSettingsDto?): GameSettingsDto {
+        val first = firstGame()
+        if (saved == null) return first
+        val isInSet = listOf(saved.reading.from, saved.reading.to).all { indexOf(it) >= 0 }
+        return withReading(saved, if (isInSet) saved.reading else first.reading)
+    }
+
     /** [settings] for this week's [reading], which each kind's own verses follow by its scope. */
     fun withReading(settings: GameSettingsDto, reading: ReadingDto): GameSettingsDto =
         settings.copy(reading = reading, kinds = settings.kinds.map { it.copy(reading = versesFor(it.kind, it.scope, reading)) })

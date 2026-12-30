@@ -211,17 +211,21 @@ class GameRoutesTest {
     }
 
     @Test
-    fun aPhoneHearsWhenTheCountdownToTheNextQuestionStartsAndStops() = gameTest {
+    fun everyScreenHearsWhenTheCountdownToTheNextQuestionStartsAndStops() = gameTest {
         openLobby()
         join("Ann")
         val ann = playerLive("Ann")
         toChoices("Ann")
         answer("Ann", rightChoice())
         assertNull(ann.until<PlayerViewDto> { it.phase == GamePhase.ANSWER }.remainingMs)
+        val host = hostLive()
+        assertNull(host.until<HostViewDto> { it.phase == GamePhase.ANSWER }.remainingMs)
         command(HostCommand.Auto(true)).done()
         ann.until<PlayerViewDto> { it.remainingMs != null }
+        host.until<HostViewDto> { it.remainingMs != null }
         command(HostCommand.Hold).done()
         ann.until<PlayerViewDto> { it.remainingMs == null }
+        host.until<HostViewDto> { it.remainingMs == null }
     }
 
     @Test

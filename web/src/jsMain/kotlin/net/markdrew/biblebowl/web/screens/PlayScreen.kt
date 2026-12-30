@@ -354,7 +354,7 @@ object PlayScreen {
                 GamePhase.READING -> if (question != null) reading(view, question)
                 GamePhase.ANSWERING -> if (question != null) answering(view, question)
                 GamePhase.ANSWER -> {
-                    view.result?.let { result(view, it) } ?: message("You're in, ${view.name}", "The next question is coming.")
+                    view.result?.let { result(view, it) } ?: message("You're in, ${view.name}", if (view.number == view.total) "Here come the winners." else "The next question is coming.")
                     val next = NextIn(scene, afterAnswer(view.number, view.total), "text-center fs-3 mt-3")
                     refresh = { next.set(it.remainingMs) }
                 }

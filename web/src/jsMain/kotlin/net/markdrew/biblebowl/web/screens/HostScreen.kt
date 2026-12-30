@@ -122,7 +122,7 @@ object HostScreen {
     /** The settings, and the questions chosen by them once the host has asked to see them. */
     private class Setup(private val body: HTMLElement, home: HostHomeDto, private var game: HostViewDto?) {
         private val setup = GameSetup(home.chapters)
-        private var settings: GameSettingsDto = (game?.settings ?: home.settings)?.let { setup.withReading(it, it.reading) } ?: setup.firstGame()
+        private var settings: GameSettingsDto = setup.startingFrom(game?.settings ?: home.settings)
         /** Settings that the host has been told have too few questions, and may start anyway. */
         private var knownShort: GameSettingsDto? = null
         private var showsAnswers = false
@@ -199,7 +199,7 @@ object HostScreen {
                     child("div", "small text-muted", line.kind.gameAbout) { id = "kind-$index-about" }
                     if (line.on) {
                         child("div", "d-flex flex-wrap align-items-baseline column-gap-3 mt-2") {
-                            chipRow(SCOPES, line.scope, keyGroup = "scope-$index") {
+                            chipRow(SCOPES, line.scope, keyGroup = "scope-$index", name = "What ${line.kind.gameLabel} asks about") {
                                 settings = setup.withScope(settings, line.kind, it)
                                 draw()
                             }
@@ -268,12 +268,12 @@ object HostScreen {
                 input.addEventListener("change", { input.value = "${settings.questions}" })
             }
             child("div", "mb-1", "Time to answer")
-            chipRow(GAME_SECONDS.map { "$it seconds" to it }, settings.seconds, keyGroup = "seconds") {
+            chipRow(GAME_SECONDS.map { "$it seconds" to it }, settings.seconds, keyGroup = "seconds", name = "Time to answer") {
                 settings = settings.copy(seconds = it)
                 draw()
             }
             child("div", "mb-1 mt-3", "After each answer")
-            chipRow(listOf("Wait for me" to false, "Go on by itself" to true), settings.auto, keyGroup = "auto") {
+            chipRow(listOf("Wait for me" to false, "Go on by itself" to true), settings.auto, keyGroup = "auto", name = "After each answer") {
                 settings = settings.copy(auto = it)
                 draw()
             }

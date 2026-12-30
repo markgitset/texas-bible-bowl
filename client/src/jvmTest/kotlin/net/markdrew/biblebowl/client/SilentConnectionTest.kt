@@ -46,13 +46,16 @@ class SilentConnectionTest {
                 runCatching {
                     val first = server.accept()
                     first.showOnceAndGoSilent(first.head())
-                    server.accept()
-                    cameBack.complete(Unit)
+                    server.accept().run {
+                        head()
+                        getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${view.length}\r\n\r\n$view".toByteArray())
+                    }
                 }
             }
             val shown = CompletableDeferred<Unit>()
+            fun show() = if (shown.isActive) shown.complete(Unit) else cameBack.complete(Unit)
             val phone = launch {
-                TbbApi("http://127.0.0.1:${server.localPort}").playerView("12345", "a-long-secret-key").run({ shown.complete(Unit) }, {})
+                TbbApi("http://127.0.0.1:${server.localPort}").playerView("12345", "a-long-secret-key").run({ show() }, {})
             }
             withTimeout(5_000) { shown.await() }
             // The shortest question is ten seconds.

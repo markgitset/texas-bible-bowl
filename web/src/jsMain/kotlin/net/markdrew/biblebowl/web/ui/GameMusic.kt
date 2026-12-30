@@ -119,7 +119,10 @@ class GameMusic {
 
     private fun tick() {
         // Over, or the browser refused it.
-        tune?.takeIf { it.next != null && playerOf(it).paused }?.let { change(it.next) }
+        tune?.let { now ->
+            val lastsMs = now.lastsMs ?: return@let
+            if (playerOf(now).run { paused || currentTime * 1_000 >= lastsMs }) change(now.next)
+        }
         for ((each, player) in players) {
             if (each == tune || player.paused) continue
             val ticks = (faded[each] ?: 0) + 1

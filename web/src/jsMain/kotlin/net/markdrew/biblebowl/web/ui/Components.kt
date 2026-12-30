@@ -30,15 +30,17 @@ fun Element.chip(label: String, selected: Boolean, onSelect: () -> Unit) {
 
 /**
  * A wrapping single-select chip row over [options] (label → value). A non-null [keyGroup] makes the
- * row one keyboard tab stop (see [rovingGroup]).
+ * row one keyboard tab stop (see [rovingGroup]). A screen reader says [name] for what the row chooses.
  */
 fun <T> Element.chipRow(
     options: List<Pair<String, T>>,
     selected: T,
     keyGroup: String? = null,
+    name: String? = null,
     onSelect: (T) -> Unit,
 ) {
     child("div", "d-flex flex-wrap gap-1 mb-2") {
+        name?.let { setAttribute("aria-label", it) }
         options.forEach { (label, value) ->
             chip(label, selected == value) { onSelect(value) }
         }

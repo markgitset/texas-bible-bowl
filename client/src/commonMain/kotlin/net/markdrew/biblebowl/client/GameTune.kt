@@ -3,12 +3,14 @@ package net.markdrew.biblebowl.client
 import net.markdrew.biblebowl.api.GamePhase
 import kotlin.math.round
 
-/** What the big screen plays. [loops] is false for one that ends by itself. */
-enum class GameTune(val loops: Boolean) {
-    LOBBY(true), THINKING(true), DRUMROLL(false), FANFARE(false);
+/** What the big screen plays. [lastsMs] is how long one can be heard for that doesn't repeat, a little less than its file. */
+enum class GameTune(val lastsMs: Int?) {
+    LOBBY(null), THINKING(null), DRUMROLL(3_000), FANFARE(4_300);
 
-    /** What follows once this one has ended, so that the music never stops. */
-    val next: GameTune? get() = if (this == FANFARE) LOBBY else null
+    val loops: Boolean get() = lastsMs == null
+
+    /** What follows one that doesn't repeat, so that the music never stops. The drums reach theirs only when a place is late. */
+    val next: GameTune? get() = if (loops) null else LOBBY
 }
 
 /** The tune for a moment of the game; null only when there's no game on screen. [places] is how many places the podium shows. */

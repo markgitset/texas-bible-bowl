@@ -258,7 +258,7 @@ const val LIVE_BEAT_MS = 2_000L
 
 /**
  * This long without a word means that a live connection is gone, whether or not it was closed. Well under the shortest of
- * [GAME_SECONDS], so that whoever was on it can still answer.
+ * [GAME_SECONDS], so that whoever was on it can still answer when another server is there to answer to.
  */
 const val LIVE_SILENCE_MS = 6_000L
 
