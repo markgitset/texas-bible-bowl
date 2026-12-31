@@ -3,6 +3,7 @@ package net.markdrew.biblebowl.client
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import net.markdrew.biblebowl.api.GameAnswerRequest
+import net.markdrew.biblebowl.api.RaceAnswerRequest
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.HostCommand
 import net.markdrew.biblebowl.api.JoinMember
@@ -39,6 +40,7 @@ class TbbApiGameTest {
         "GET /games/12345" to """{"code":"12345","locked":false}""",
         "POST /games/12345/players" to playerView,
         "POST /games/12345/answers" to "",
+        "POST /games/12345/race/answers" to playerView,
     )
 
     private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -103,6 +105,16 @@ class TbbApiGameTest {
         api.answerGame("12345", "a-long-secret-key", GameAnswerRequest(asking = 3, choice = 1, elapsedMs = 900))
         assertEquals(
             Sent("POST /games/12345/answers", null, "a-long-secret-key", """{"asking":3,"choice":1,"elapsedMs":900}"""), sent.single(),
+        )
+    }
+
+    @Test
+    fun aRaceAnswerBringsBackWhatToShowNext() = signedIn {
+        val next = api.answerRace("12345", "a-long-secret-key", RaceAnswerRequest(asking = 3, number = 7, choice = 1, elapsedMs = 900))
+        assertEquals("Ann", next.name)
+        assertEquals(
+            Sent("POST /games/12345/race/answers", null, "a-long-secret-key", """{"asking":3,"number":7,"choice":1,"elapsedMs":900}"""),
+            sent.single(),
         )
     }
 }

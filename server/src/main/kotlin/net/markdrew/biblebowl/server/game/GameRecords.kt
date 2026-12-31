@@ -42,6 +42,24 @@ class GameRecords(private val games: GameRepository, private val practice: Pract
         }
     }
 
+    /**
+     * Keeps an answer from a race as it is given. A miss always counts for the person who made it. Anything else, and the
+     * question's totals, go only by a first try, since repeats are easier.
+     */
+    fun keepRaceAnswer(state: GameState, player: GamePlayer, answer: RaceAnswer) {
+        val isFirst = state.isFirstTry(player, answer)
+        if (answer.correct && (player.isTeam || !isFirst)) return
+        val asked = state.questions[answer.question].asked
+        val line = GameResultLine(asked.itemKey, asked.questionKey, answer.correct, answer.elapsedMs)
+        val today = clock.texasToday().toEpochDay().toInt()
+        for (member in player.members) {
+            val personId = member.personId ?: continue
+            alone(state) {
+                practice.recordGameAnswer(personId, state.studySet, line, member.division, today, countInTotals = isFirst && !player.isTeam)
+            }
+        }
+    }
+
     /** Keeps one person's part, so that failing at it doesn't lose everyone else's. Not tried again, or it might count twice. */
     private fun alone(state: GameState, keep: () -> Unit) {
         try {
@@ -56,8 +74,9 @@ class GameRecords(private val games: GameRepository, private val practice: Pract
         for (moved in state.newShares()) {
             alone(state) { practice.moveExpectedShare(moved.personId, from = moved.before.takeIf { moved.isKept }, to = moved.after) }
         }
+        if (state.isRace) return
         val memory = games.host(state.hostUserId)?.takeIf { it.studySet == state.studySet }
-            ?: HostMemory(state.studySet, state.settings)
+            ?: HostMemory(state.studySet).afterSetting(state.settings)
         games.remember(state.hostUserId, memory.afterGame(state.questions.map { it.asked.itemKey }))
     }
 }

@@ -430,7 +430,7 @@ class RaceRulesTest {
     fun onePersonsMissDoesNotOutrankAQuestionThatMostPeopleMissed() {
         val game = raceGame("Ann", "Ben", "Cal", "Dee", questions = 5)
         fun tried(name: String, vararg tries: Pair<Int, Boolean>) = game.player(name).copy(
-            raced = tries.map { (question, right) -> RaceAnswer(question, if (right) RIGHT else WRONG, right, 0, 0, 0, 0, 0) },
+            raced = tries.mapIndexed { number, (question, right) -> RaceAnswer(number, question, if (right) RIGHT else WRONG, right, 0, 0, 0, 0, 0) },
         )
         game.state = game.state.copy(
             players = listOf(

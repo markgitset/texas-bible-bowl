@@ -155,7 +155,7 @@ fun GameState.raceAnswer(playerId: String, asking: Int, number: Int, choice: Int
             deck.answer(correct)
             val run = if (correct) run(player) + 1 else raceStart(player)
             val answer = RaceAnswer(
-                question, choice, correct,
+                number, question, choice, correct,
                 elapsedMs = elapsedMs.coerceAtMost(now - (last?.answeredAt ?: phaseStartedAt)).coerceIn(0, LONGEST_ANSWER_MS),
                 answeredAt = now, run = run, best = maxOf(run, last?.best ?: 0), next = deck.current,
             )

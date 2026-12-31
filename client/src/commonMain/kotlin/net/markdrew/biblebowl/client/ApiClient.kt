@@ -48,6 +48,7 @@ import net.markdrew.biblebowl.api.FindVerseQuestionDto
 import net.markdrew.biblebowl.api.FindVerseRunRequest
 import net.markdrew.biblebowl.api.ForgotPasswordRequest
 import net.markdrew.biblebowl.api.GameAnswerRequest
+import net.markdrew.biblebowl.api.RaceAnswerRequest
 import net.markdrew.biblebowl.api.GameDoorDto
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.GradingSheetResponse
@@ -1176,6 +1177,12 @@ class TbbApi(val baseUrl: String = defaultBaseUrl()) {
             header(PLAYER_KEY_HEADER, key); contentType(ContentType.Application.Json); setBody(req)
         }.bodyOrThrow<Unit>()
     }
+
+    /** Answers a question in a race, and gets what to show next. Safe to send again: the first answer stands. */
+    suspend fun answerRace(code: String, key: String, req: RaceAnswerRequest): PlayerViewDto =
+        client.post("${gameUrl(code)}/race/answers") {
+            header(PLAYER_KEY_HEADER, key); contentType(ContentType.Application.Json); setBody(req)
+        }.bodyOrThrow()
 
     /** What the big screen shows at the moment. */
     suspend fun hostLook(code: String): HostViewDto =

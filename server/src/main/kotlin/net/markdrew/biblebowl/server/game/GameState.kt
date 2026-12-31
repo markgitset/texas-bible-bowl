@@ -30,6 +30,8 @@ data class GameAnswer(val choice: Int, val correct: Boolean, val elapsedMs: Long
  */
 @Serializable
 data class RaceAnswer(
+    /** Which of the player's own answers this is, from 0. */
+    val number: Int,
     /** By index. */
     val question: Int,
     val choice: Int,

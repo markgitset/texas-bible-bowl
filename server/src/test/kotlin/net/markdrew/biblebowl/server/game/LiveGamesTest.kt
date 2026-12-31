@@ -11,7 +11,9 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import net.markdrew.biblebowl.api.GameMode
 import net.markdrew.biblebowl.api.GamePhase
+import net.markdrew.biblebowl.api.RaceAnswerRequest
 import net.markdrew.biblebowl.server.data.GamePulse
 import net.markdrew.biblebowl.api.Division
 import net.markdrew.biblebowl.server.data.GameRepository
@@ -105,6 +107,23 @@ class LiveGamesTest {
             assertIs<GameResult.Ok>(live.change(code) { it.next(it.phase, it.asking, now) })
             test.runCurrent()
         }
+
+        fun newRace(vararg players: GamePlayer): String {
+            val state = GameState(
+                code = "", hostUserId = "host", studySet = "acts", phase = GamePhase.LOBBY, questions = List(8) { testQuestion(it) },
+                settings = testSettings.copy(mode = GameMode.RACE, toWin = 5), players = players.toList(),
+            )
+            return assertNotNull(store.create(state, now)).code
+        }
+
+        suspend fun Server.tryRace(code: String, name: String, choice: Int): GameResult? {
+            val state = assertNotNull(store.byCode(code))
+            val number = state.players.single { it.name == name }.raced.size
+            return live.raceAnswer(code, "key-$name", RaceAnswerRequest(state.asking, number, choice, 0)).also { test.runCurrent() }
+        }
+
+        suspend fun Server.race(code: String, name: String, vararg choices: Int) =
+            choices.forEach { assertIs<GameResult.Ok>(tryRace(code, name, it)); if (it != RIGHT) pass(3_000) }
 
         suspend fun Server.answer(code: String, name: String, choice: Int) =
             assertIs<GameResult.Ok>(live.answer(code, "key-$name", assertNotNull(store.byCode(code)).asking, choice, 0))
@@ -314,6 +333,136 @@ class LiveGamesTest {
         server.next(code)
         pass(500)
         assertEquals(GamePhase.READING, phone.phase)
+    }
+
+    // --- races -------------------------------------------------------------------------------
+
+    @Test
+    fun aRaceRunsOnTwoServers() = live {
+        val (one, two) = Server() to Server()
+        val code = newRace(guest("Ann"), guest("Ben"))
+        val host = one.screen(code, HOST_SCREEN)
+        val phone = two.screen(code, "Ben")
+        one.screen(code, "Ann")
+        pass(100)
+        one.next(code)
+        assertEquals(GamePhase.COUNTDOWN, host.phase)
+        pass(3_000)
+        assertEquals(listOf(GamePhase.RACING, GamePhase.RACING), listOf(host.phase, phone.phase))
+        two.race(code, "Ben", RIGHT)
+        one.race(code, "Ann", RIGHT, RIGHT, RIGHT, RIGHT)
+        pass(500)
+        assertEquals(listOf(4, 1), host.looks.last().state.run { players.map { run(it) } })
+        val won = now
+        one.race(code, "Ann", RIGHT)
+        assertEquals(won + 62_000, host.looks.last().state.phaseEndsAt, "at once")
+        pass(500)
+        assertEquals(won + 62_000, phone.looks.last().state.phaseEndsAt)
+        pass(61_500)
+        assertEquals(listOf(GamePhase.PODIUM, GamePhase.PODIUM), listOf(host.phase, phone.phase))
+        assertEquals(listOf("Ann", "Ben"), assertNotNull(store.byCode(code)).finishes.map { it.playerId })
+    }
+
+    @Test
+    fun theBigScreenIsShownARaceTwiceASecondAtMost() = live {
+        val server = Server()
+        val code = newRace(guest("Ann"))
+        val host = server.screen(code, HOST_SCREEN)
+        server.screen(code, "Ann")
+        pass(100)
+        server.next(code)
+        pass(3_100)
+        val before = host.looks.size
+        repeat(4) { server.race(code, "Ann", RIGHT); pass(20) }
+        pass(500)
+        assertTrue(host.looks.size - before in 1..2, "${host.looks.size - before} for four answers")
+    }
+
+    @Test
+    fun aRaceEndsFifteenSecondsAfterTheLastRacerLeaves() = live {
+        val server = Server()
+        val code = newRace(guest("Ann"), guest("Ben"))
+        val host = server.screen(code, HOST_SCREEN)
+        server.screen(code, "Ann")
+        val ben = server.screen(code, "Ben")
+        pass(100)
+        server.next(code)
+        pass(20_000)
+        server.race(code, "Ann", RIGHT, RIGHT, RIGHT, RIGHT, RIGHT)
+        ben.job.cancelAndJoin()
+        pass(12_000)
+        assertEquals(GamePhase.RACING, host.phase, "they may only have dropped out for a moment")
+        pass(6_000)
+        assertEquals(GamePhase.PODIUM, host.phase)
+    }
+
+    @Test
+    fun theFirstScreenBackAfterAStopDoesNotEndTheRace() = live {
+        val one = Server()
+        val code = newRace(guest("Ann"), guest("Ben"))
+        for (id in listOf(HOST_SCREEN, "Ann", "Ben")) one.screen(code, id)
+        pass(100)
+        one.next(code)
+        pass(4_000)
+        one.race(code, "Ann", RIGHT, RIGHT, RIGHT, RIGHT, RIGHT)
+        pass(500)
+        one.stop()
+        pass(25_000)
+        val two = Server()
+        val host = two.screen(code, HOST_SCREEN)
+        pass(3_000)
+        assertEquals(GamePhase.RACING, host.phase)
+        two.screen(code, "Ben")
+        pass(15_000)
+        assertEquals(GamePhase.RACING, host.phase, "Ben is back")
+        two.race(code, "Ben", RIGHT)
+        pass(20_000)
+        assertEquals(GamePhase.PODIUM, host.phase)
+    }
+
+    @Test
+    fun aMissIsAlwaysKeptAndARightAnswerOnlyTheFirstTime() = live {
+        val server = Server()
+        val code = newRace(signedIn("Ann", share = 90))
+        server.next(code)
+        pass(3_000)
+        assertNotNull(server.live.look(code))
+        fun next() = assertNotNull(store.byCode(code)).run { "H:" + (players.single().raced.lastOrNull()?.next ?: firstQuestion(players.single())) }
+        val missed = next()
+        server.race(code, "Ann", WRONG)
+        assertEquals(0, practice.memory("p-Ann", "acts").getValue(missed).level)
+        server.race(code, "Ann", RIGHT, RIGHT, RIGHT, RIGHT)
+        assertEquals(missed, next())
+        assertEquals(5, practice.memory("p-Ann", "acts").size, "kept as they are given")
+        server.race(code, "Ann", RIGHT)
+        assertEquals(0, practice.memory("p-Ann", "acts").getValue(missed).level, "a second try says nothing")
+        assertEquals(List(5) { 1 }, practice.questionTotals("acts").map { it.asked })
+    }
+
+    @Test
+    fun aSecondMissIsKeptButNotCounted() = live {
+        val server = Server()
+        val code = newRace(signedIn("Ann"))
+        server.next(code)
+        pass(3_000)
+        assertNotNull(server.live.look(code))
+        repeat(12) { server.race(code, "Ann", WRONG) }
+        assertTrue(practice.questionTotals("acts").all { it.asked == 1 })
+    }
+
+    @Test
+    fun aRaceMovesSharesAndLeavesTheHostsRecentQuestionsAlone() = live {
+        val server = Server()
+        val code = newRace(signedIn("Ann", share = 60))
+        val host = server.screen(code, HOST_SCREEN)
+        pass(100)
+        server.next(code)
+        pass(3_000)
+        server.race(code, "Ann", *IntArray(5 - raceStart(60, 5)) { RIGHT })
+        pass(500)
+        assertEquals(GamePhase.PODIUM, host.phase)
+        assertEquals(65, practice.expectedShare("p-Ann"))
+        assertNull(store.host("host"))
     }
 
     // --- what is kept ---------------------------------------------------------------------

@@ -73,6 +73,9 @@ const val MAX_GAME_QUESTIONS = 50
 /** How many right in a row a race may be to. */
 val RACE_TO_WIN: IntRange = 5..20
 
+/** The most questions a race may have. */
+const val MAX_RACE_QUESTIONS = 200
+
 /** How long the others have once someone wins a race. */
 const val RACE_LAST_MINUTE_MS = 60_000L
 
@@ -246,6 +249,8 @@ data class PlayerViewDto(
     val ahead: AheadDto? = null,
     /** Once first place has been shown on the big screen. In a race, null then for someone who got nothing right. */
     val finish: PlayerFinishDto? = null,
+    /** The whole podium has been shown. */
+    val isOver: Boolean = false,
     /** From the start of a race until its podium. */
     val race: PlayerRaceDto? = null,
 )

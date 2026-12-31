@@ -100,6 +100,7 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
             .orderBy(RaceAnswersTable.playerId to SortOrder.ASC, RaceAnswersTable.number to if (onlyLatest) SortOrder.DESC else SortOrder.ASC)
             .groupBy({ it[RaceAnswersTable.playerId] }) {
                 RaceAnswer(
+                    number = it[RaceAnswersTable.number],
                     question = it[RaceAnswersTable.question], choice = it[RaceAnswersTable.choice], correct = it[RaceAnswersTable.correct],
                     elapsedMs = it[RaceAnswersTable.elapsedMs], answeredAt = it[RaceAnswersTable.answeredAtMs],
                     run = it[RaceAnswersTable.run], best = it[RaceAnswersTable.best], next = it[RaceAnswersTable.next],
@@ -186,7 +187,7 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
         val isKept = RaceAnswersTable.insertIgnore {
             it[gameId] = row[LiveGamesTable.id]
             it[playerId] = player.id
-            it[number] = player.raced.size
+            it[number] = answer.number
             it[question] = answer.question
             it[choice] = answer.choice
             it[correct] = answer.correct

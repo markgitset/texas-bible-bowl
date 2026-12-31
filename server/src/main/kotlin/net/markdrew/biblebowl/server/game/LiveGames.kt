@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import net.markdrew.biblebowl.api.RaceAnswerRequest
 import net.markdrew.biblebowl.server.data.GamePulse
 import net.markdrew.biblebowl.server.data.GameRepository
 import net.markdrew.biblebowl.server.data.HOST_SCREEN
@@ -30,6 +31,15 @@ private const val SEEN_AGAIN_MS = 4_000L
 
 /** The same for a screen that asks once a second instead of staying connected. */
 private const val POLLED_SEEN_MS = 5_000L
+
+/**
+ * How long a screen has not counted as connected before whoever was racing on it counts as gone, about fifteen seconds
+ * after it was last there.
+ */
+private const val GONE_MS = 5_000L
+
+/** How long this server must have been following a race before it can say that someone has gone. */
+private const val FOLLOWED_MS = 15_000L
 
 private const val IDLE_MS = 2 * 60 * 60_000L
 private const val IDLE_CHECK_MS = 10 * 60_000L
@@ -130,6 +140,10 @@ class LiveGames(
         private var noted = emptySet<String>()
         private var notedAt = 0L
 
+        /** Since when this has read the game without a break, and when it last did. */
+        private var followedSince = 0L
+        private var readAt = 0L
+
         /** The game now, with [screens] connected here. The same object as last time if nothing changed; null when it's over. */
         suspend fun look(screens: Set<String>): Look? = withContext(io) {
             val now = clock.millis()
@@ -139,10 +153,12 @@ class LiveGames(
                 notedAt = now
             }
             val next = games.pulse(code) ?: return@withContext null
+            if (now - readAt > GONE_MS) followedSince = now
+            readAt = now
             val before = last
             val isSame = pulse.let { it != null && it.version == next.version && it.answers == next.answers }
             val stored = (if (isSame) before?.state else null) ?: games.byCode(code) ?: return@withContext null
-            val state = moveOn(stored, next) ?: return@withContext null
+            val state = moveOn(stored, next, canTellWhoLeft = now - followedSince >= FOLLOWED_MS) ?: return@withContext null
             // Kept from before anything moved, so that whatever changed since is read next time.
             pulse = next
             val connected = next.seenAfter(now)
@@ -154,9 +170,20 @@ class LiveGames(
         fun untilNext(): Long = last?.state?.phaseEndsAt?.let { it - clock.millis() }?.takeIf { it in 1..PULSE_MS } ?: PULSE_MS
     }
 
-    /** [state], moved on if time or the answers have made something due; null when the game is over. */
-    private fun moveOn(state: GameState, pulse: GamePulse): GameState? {
-        fun GameState.due() = tick(clock.millis(), pulse.seenAfter(phaseStartedAt), HOST_SCREEN in pulse.seenAfter(clock.millis()))
+    /**
+     * [state], moved on if time or the answers have made something due; null when the game is over. Without
+     * [canTellWhoLeft], everyone counts as still racing: after a break, the first screen back would find all the others gone.
+     */
+    private fun moveOn(state: GameState, pulse: GamePulse, canTellWhoLeft: Boolean = false): GameState? {
+        fun GameState.due(): GameState {
+            val now = clock.millis()
+            val here = when {
+                !isRace -> pulse.seenAfter(phaseStartedAt)
+                canTellWhoLeft -> pulse.seenAfter(now - GONE_MS)
+                else -> players.map { it.id }.toSet()
+            }
+            return tick(now, here, HOST_SCREEN in pulse.seenAfter(now))
+        }
         if (state.due() == state) return state
         // Worked out again inside, because another server may have just done the same.
         return (apply(state.code) { GameResult.Ok(it.due()) } as GameResult.Ok?)?.state
@@ -205,6 +232,30 @@ class LiveGames(
             state.answer(state.players.find { it.key == key }?.id.orEmpty(), asking, choice, elapsedMs, clock.millis())
         }
     }.also { nudge(code) }
+
+    /**
+     * Takes an answer in a race from the device whose secret is [key]. The game that comes back has what that player sees
+     * next. The big screen isn't told at once, or a full room would have it redrawn many times a second.
+     */
+    suspend fun raceAnswer(code: String, key: String, answer: RaceAnswerRequest): GameResult? = withContext(io) {
+        fun GameState.player() = players.find { it.key == key }
+        val reply = games.raceAnswer(code, key) { state ->
+            state.raceAnswer(state.player()?.id.orEmpty(), answer.asking, answer.number, answer.choice, answer.elapsedMs, clock.millis())
+        } ?: return@withContext null
+        val state = (reply.result as? GameResult.Ok)?.state ?: return@withContext reply.result
+        val player = state.player() ?: return@withContext reply.result
+        if (reply.kept != null) scope.launch(io) {
+            try {
+                records.keepRaceAnswer(state, player, reply.kept)
+            } catch (e: Exception) {
+                log.error("Couldn't keep an answer from game $code", e)
+            }
+        }
+        if (state.finishedAt(player) == null) return@withContext reply.result
+        // Everyone should know at once, and the place depends on the others' answers, which only a whole look has.
+        nudge(code)
+        games.byCode(code)?.let { GameResult.Ok(it) }
+    }
 
     suspend fun close(code: String) {
         withContext(io) { games.close(code) }
