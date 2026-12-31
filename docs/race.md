@@ -34,7 +34,8 @@ players it is one-on-one.
 
 ## 3. The race
 
-- **First to 10 right in a row wins.** A miss sends a player back to where they started: 0, or their head start.
+- **First to 10 right in a row wins,** or whatever number the host sets, from 5 to 20.† The rest of this document says 10. A
+  miss sends a player back to where they started: 0, or their head start.
 - **Everyone goes at their own pace.** A right answer brings the next question at once, with a brief green check above
   it. The first tap is final, but taps in the first 0.4 seconds of a question are ignored, so a double tap can't end a
   streak.†
@@ -85,8 +86,20 @@ right answer in the race gets no place, which only their own phone says.†
 | 60–64% | 4 | |
 | Under 60% | 5 | Elementary, or too young for a division |
 
-- Guests start at 0. The host can tap any name in the lobby to change theirs, as in the live game: none, small (2),
-  medium (3) or large (5).† The host can also turn head starts off for everyone. Head starts are fixed once a race
+- **When the host sets another number, the starts change with it,**† so that each player's race stays about as long,
+  compared with the strongest player's, as it is at 10. Simply halving the starts for 5 in a row would let the weakest
+  player win nearly half the time.
+
+| In a row to win | 90% | 85% | 80% | 70% | 60% | 55% | Usual time to a winner |
+|---|---|---|---|---|---|---|---|
+| 5 | 0 | 0 | 0 | 0 | 1 | 2 | Half a minute |
+| 7 | 0 | 0 | 1 | 1 | 2 | 3 | 40 seconds |
+| 10 | 0 | 1 | 2 | 3 | 4 | 5 | A minute |
+| 15 | 0 | 2 | 4 | 6 | 8 | 9 | 2 to 4 minutes |
+| 20 | 0 | 4 | 7 | 9 | 11 | 13 | 3 to 8 minutes |
+
+- Guests start at 0. The host can tap any name in the lobby to change theirs, as in the live game: none, small, medium
+  or large, which are the 80%, 70% and 55% starts.† The host can also turn head starts off for everyone. Head starts are fixed once a race
   begins.†
 - A team starts at the average of its members' starting places, rounded, with guests as 0.†
 - **They shrink as someone improves.** After a race, the expected share moves toward how they did on their **first
@@ -120,7 +133,7 @@ right answer in the race gets no place, which only their own phone says.†
  [ ] Study guide questions
  [ ] Fill in the blank
 
- Head starts: on
+ Right in a row to win:  10        Head starts: on
 
  [Preview questions]                 [Start]
 ```
@@ -154,6 +167,7 @@ right answer in the race gets no place, which only their own phone says.†
 - **The big screen shows everyone's streak,** and shows it drop, but never which question was missed. The
   question-by-question game never shows who missed. A race can't hide it, and the drops are part of the fun. Head
   starts have no skill label.
+- The tracks are as long as the number to win.
 - **Phones say "5 of 10",** and after a miss "Back to 3", since with a head start it isn't really 5 in a row.
 - **Names stay in one order for the whole race,**† so nobody sits at the bottom. With many players the tracks go into
   columns and shrink; the screen never scrolls. The address and code stay up until the last minute, for latecomers.
