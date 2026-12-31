@@ -165,6 +165,18 @@ class RaceRulesTest {
         assertEquals(GamePhase.RACING, game.state.phase)
     }
 
+    /** A new version could order them differently, and take over in the middle of a race. */
+    @Test
+    fun anAnswerIsToTheQuestionThatWasShown() {
+        val game = raceGame("Ann", questions = 30)
+        game.startRace()
+        game.race("Ann", RIGHT)
+        val shown = (game.player("Ann").raced.single().next + 7) % 30
+        game.state = game.state.copy(players = game.state.players.map { it.copy(raced = it.raced.map { answer -> answer.copy(next = shown) }) })
+        game.race("Ann", RIGHT)
+        assertEquals(shown, game.player("Ann").raced.last().question)
+    }
+
     @Test
     fun aMissGoesBackToTheHeadStart() {
         val game = raceGame("Ann", toWin = 10)

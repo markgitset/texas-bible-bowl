@@ -390,8 +390,9 @@ object PlayScreen {
                 GamePhase.READING -> if (question != null) reading(view, question)
                 GamePhase.ANSWERING -> if (question != null) answering(view, question)
                 GamePhase.ANSWER -> {
+                    window.scrollTo(0.0, 0.0) // they may have scrolled down to a choice
+                    val next = NextIn(scene, afterAnswer(view.number, view.total), "text-center fs-5 mb-2")
                     view.result?.let { result(view, question, it) } ?: message("You're in, ${view.name}", if (view.number == view.total) "Here come the winners." else "The next question is coming.")
-                    val next = NextIn(scene, afterAnswer(view.number, view.total), "text-center fs-4 mt-3")
                     refresh = { next.set(it.remainingMs) }
                 }
                 GamePhase.INTERRUPTED -> message("Hold on", "That question was interrupted. The host will ask it again.")
@@ -491,11 +492,12 @@ object PlayScreen {
             }
             scene.child("div", "tbb-play-result tbb-play-verdict" + when (right) { true -> " tbb-play-right"; false -> " tbb-play-wrong"; null -> "" }) {
                 child("h1", "h3", title)
+                if (right != true) child("p", "fs-5 fw-semibold mb-0", "The answer is ${choiceLetter(result.correctChoice)}")
                 child("p", "mb-0", standing)
             }
             if (question != null) {
-                scene.child("div", "tbb-play-prompt", question.prompt)
-                scene.child("ol", "tbb-play-choices") {
+                scene.child("div", "tbb-play-prompt tbb-play-asked", question.prompt)
+                scene.child("ol", "tbb-play-choices tbb-play-answered") {
                     question.choices.forEachIndexed { index, choice ->
                         val isRight = index == result.correctChoice
                         val isTheirs = index == view.chosen

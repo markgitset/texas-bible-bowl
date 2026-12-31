@@ -185,7 +185,7 @@ right answer in the race gets no place, which only their own phone says.†
 - **The podium** is the live game's: third, second, then first. Finishers show their time, and anyone else their
   longest streak.† Each also shows the percent of their answers that were right, repeats included.
 - **Two awards ignore head starts:**† most answered right, and best comeback, for the most questions missed and later
-  gotten right. The comeback shows a name but no number, which would say how many they missed.
+  gotten right. The comeback shows a name but no number, since the winner of it may not be on the podium.
 - **The most missed questions,** up to five, then get a screen of their own, with their answers and no names.† They
   are chosen by the share of players who missed them on the first try. A question that only one player was asked
   comes after the others. A race has no pause to talk about an answer, so

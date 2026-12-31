@@ -205,7 +205,7 @@ body:has(.tbb-stage) { overflow: hidden; }
 .tbb-podium-place { text-align: center; min-width: 0; }
 .tbb-podium-names { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-size: calc(var(--u) * 2.2); line-height: 1.2; }
 .tbb-podium-1 .tbb-podium-names { font-size: calc(var(--u) * 3); }
-.tbb-podium-shared { display: flex; justify-content: center; align-items: baseline; gap: .4em; }
+.tbb-podium-shared { display: flex; justify-content: center; align-items: baseline; gap: .4em; font-size: .88em; }
 .tbb-podium-shared > :last-child { font-size: .8em; flex: none; }
 .tbb-podium-score { margin: .2em 0 .5em; font-variant-numeric: tabular-nums; }
 .tbb-podium-step { font-family: "Fraunces", Georgia, serif; font-weight: 700; font-size: calc(var(--u) * 3); padding-top: .4em; border-radius: calc(var(--u) * .5) calc(var(--u) * .5) 0 0; color: #14233a; }
@@ -260,7 +260,11 @@ body:has(.tbb-stage) { overflow: hidden; }
 .tbb-play-choice:disabled { opacity: .45; }
 .tbb-play-choice.tbb-chosen { opacity: 1; outline: .25rem solid #14304d; outline-offset: .15rem; }
 .tbb-play-result { text-align: center; padding: 1.5rem 1rem; border-radius: .6rem; background: #eef1f5; }
-.tbb-play-verdict { padding: .75rem 1rem; margin-bottom: 1rem; }
+.tbb-play-verdict { padding: .6rem 1rem; margin-bottom: .6rem; }
+/* Smaller than when they were asked, so that the right one is on the screen with the verdict. */
+.tbb-play-asked { font-size: 1.1rem; font-weight: 600; margin-bottom: .6rem; }
+.tbb-play-answered { gap: .4rem; }
+.tbb-play-answered .tbb-play-choice { min-height: 2.9rem; padding: .35rem .75rem; font-size: 1.05rem; line-height: 1.2; }
 .tbb-play-result h1 { margin: 0 0 .25rem; }
 .tbb-play-right { background: #1b6b3c; color: #fff; }
 .tbb-play-wrong { background: #b0261e; color: #fff; }

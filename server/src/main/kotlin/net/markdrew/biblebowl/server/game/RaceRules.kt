@@ -151,7 +151,7 @@ fun GameState.raceAnswer(playerId: String, asking: Int, number: Int, choice: Int
         racePauseMs(player, now) > 0 -> Refused("too_early", "The next question isn't out yet")
         else -> {
             val deck = deck(player)
-            val question = deck.current
+            val question = last?.next ?: deck.current // what their screen showed, whatever the order is now
             val asked = questions[question].asked
             if (choice !in asked.choices.indices) return noSuchChoice()
             val correct = choice == asked.correctChoice
