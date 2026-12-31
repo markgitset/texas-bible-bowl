@@ -19,6 +19,7 @@ import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.GameAnswerRequest
 import net.markdrew.biblebowl.api.GameDoorDto
 import net.markdrew.biblebowl.api.GameKindDto
+import net.markdrew.biblebowl.api.GameMode
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.HeadStartSize
@@ -33,6 +34,7 @@ import net.markdrew.biblebowl.api.PRACTICE_DEVICE_PERSON
 import net.markdrew.biblebowl.api.PassageDto
 import net.markdrew.biblebowl.api.PlayerViewDto
 import net.markdrew.biblebowl.api.PracticeKind
+import net.markdrew.biblebowl.api.RaceAnswerRequest
 import net.markdrew.biblebowl.api.ReadingDto
 import net.markdrew.biblebowl.api.Role
 import net.markdrew.biblebowl.api.VerseDto
@@ -400,6 +402,84 @@ class GameRoutesTest {
         assertEquals(HostHomeDto(code, settings, chapters), home())
         request(HttpMethod.Delete, "/games/$code", hostToken).done()
         assertEquals(null to settings, home().let { it.openCode to it.settings })
+    }
+
+    // --- races ----------------------------------------------------------------------------
+
+    private val race = settings.copy(mode = GameMode.RACE, toWin = 5)
+
+    private suspend fun GameWorld.tryRace(name: String, right: Boolean, number: Int): HttpResponse {
+        val state = assertNotNull(world.games.byCode(code))
+        val question = assertNotNull(sees(name).question)
+        val asked = state.questions.single { it.asked.prompt == question.prompt }.asked
+        val choice = if (right) assertNotNull(asked.correctChoice) else asked.choices.indices.first { it != asked.correctChoice }
+        return request(HttpMethod.Post, "/games/$code/race/answers", key = key(name), body = RaceAnswerRequest(state.asking, number, choice, 500))
+    }
+
+    @Test
+    fun aRaceWithoutLiveConnections() = gameTest {
+        assertEquals(5, create(race).preview.size)
+        assertEquals("not_now", command(HostCommand.Swap(0)).refused().second)
+        command(HostCommand.OpenLobby).done()
+        join("Ann")
+        join("Ben")
+        next()
+        pass(3_000)
+        hostSees()
+        assertEquals("Ann" to 0, sees("Ann").run { name to race?.number })
+        val missed = tryRace("Ben", right = false, number = 0).ok<PlayerViewDto>()
+        assertEquals(false to 3_000L, missed.race?.last?.right to missed.race?.pauseMs)
+        assertEquals(HttpStatusCode.Conflict to "too_early", tryRace("Ben", right = true, number = 1).refused())
+        var view = sees("Ann")
+        repeat(5) { number ->
+            view = tryRace("Ann", right = true, number).ok()
+            assertEquals(number + 1, view.race?.number)
+        }
+        assertEquals(1, view.race?.place)
+        assertEquals(60_000, hostSees().remainingMs)
+        pass(62_000)
+        hostSees()
+        repeat(2) { pass(2_000); hostSees() }
+        assertEquals(listOf(listOf("Ann")), hostSees().podium.map { it.names })
+        assertEquals(1, sees("Ann").finish?.place)
+        command(HostCommand.RaceAgain).done()
+        assertEquals(GamePhase.LOBBY, hostSees().phase)
+        next()
+        pass(3_000)
+        assertEquals(0, sees("Ann").race?.number)
+        command(HostCommand.LastMinute(hostSees().asking)).done()
+        assertEquals(60_000, sees("Ben").remainingMs)
+        assertEquals(HttpStatusCode.NotFound to "not_in_game", request(
+            HttpMethod.Post, "/games/$code/race/answers", key = key("Nobody"), body = RaceAnswerRequest(1, 0, 0, 0),
+        ).refused())
+    }
+
+    @Test
+    fun aRacesViewsComeOverLiveConnections() = gameTest {
+        openLobby(race)
+        join("Ann")
+        val host = hostLive()
+        val ann = playerLive("Ann")
+        host.until<HostViewDto> { it.players.single().connected }
+        next()
+        ann.until<PlayerViewDto> { it.phase == GamePhase.COUNTDOWN }
+        pass(3_000)
+        assertNotNull(ann.until<PlayerViewDto> { it.phase == GamePhase.RACING }.question)
+        tryRace("Ann", right = true, number = 0)
+        host.until<HostViewDto> { it.players.single().track?.run == 1 }
+        assertEquals(1, ann.until<PlayerViewDto> { it.race?.number == 1 }.race?.run)
+    }
+
+    @Test
+    fun aRaceHasSettingsOfItsOwn() = gameTest {
+        create(race)
+        suspend fun home() = request(HttpMethod.Get, "/games/mine", hostToken).ok<HostHomeDto>()
+        assertEquals(listOf(null, race, GameMode.RACE), home().let { listOf(it.settings, it.race, it.lastMode) })
+        request(HttpMethod.Put, "/games/$code/settings", hostToken, body = settings).ok<HostViewDto>()
+        assertEquals(listOf(settings, race, GameMode.QUESTIONS), home().let { listOf(it.settings, it.race, it.lastMode) })
+        val short = ReadingDto(VerseDto("ACT", 1, 1), VerseDto("ACT", 1, 1))
+        val tooFew = race.copy(kinds = listOf(GameKindDto(PracticeKind.HEADING, on = true, short)))
+        assertEquals(HttpStatusCode.BadRequest to "too_few", request(HttpMethod.Put, "/games/$code/settings", hostToken, body = tooFew).refused())
     }
 
     @Test

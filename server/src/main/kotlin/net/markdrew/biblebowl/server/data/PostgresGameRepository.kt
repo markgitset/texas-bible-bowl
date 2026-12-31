@@ -1,12 +1,16 @@
 package net.markdrew.biblebowl.server.data
 
 import kotlinx.serialization.json.Json
+import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.server.game.GameAnswer
 import net.markdrew.biblebowl.server.game.GamePlayer
 import net.markdrew.biblebowl.server.game.GameResult
 import net.markdrew.biblebowl.server.game.GameState
+import net.markdrew.biblebowl.server.game.RaceAnswer
+import net.markdrew.biblebowl.server.game.isRace
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.less
@@ -23,6 +27,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsert
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** Whose answer, and to which question. */
 private data class AnswerKey(val question: Int, val playerId: String)
@@ -53,15 +58,58 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
         error("No free game code after $CODE_TRIES tries")
     }
 
-    /** Without answers, which have a table of their own. */
-    private fun GameState.toJson(): String = json.encodeToString(copy(players = players.map { it.copy(answers = emptyMap()) }))
+    /** Without answers, which have tables of their own. */
+    private fun GameState.toJson(): String =
+        json.encodeToString(copy(players = players.map { it.copy(answers = emptyMap(), raced = emptyList()) }))
+
+    /** A game without its answers, as it was at one version, which never changes. */
+    private class Read(val gameId: String, val version: Long, val state: GameState)
+
+    /**
+     * The last version read of each game. In a race everyone keeps asking for the same large state, with up to 200
+     * questions in it, which then comes from the database only when it has changed.
+     */
+    private val read = ConcurrentHashMap<String, Read>()
 
     private fun gameRow(code: String, lock: ForUpdateOption? = null): ResultRow? =
-        LiveGamesTable.selectAll().where { LiveGamesTable.code eq code }.let { if (lock == null) it else it.forUpdate(lock) }.singleOrNull()
+        LiveGamesTable.select(LiveGamesTable.id, LiveGamesTable.version).where { LiveGamesTable.code eq code }
+            .let { if (lock == null) it else it.forUpdate(lock) }.singleOrNull()
+
+    /** The state in [row]. Without a lock it may have moved on since, so this says which version it found. Null if it has gone. */
+    private fun state(code: String, row: ResultRow): GameState? {
+        read[code]?.takeIf { it.gameId == row[LiveGamesTable.id] && it.version == row[LiveGamesTable.version] }?.let { return it.state }
+        val now = LiveGamesTable.select(LiveGamesTable.version, LiveGamesTable.state)
+            .where { LiveGamesTable.id eq row[LiveGamesTable.id] }.singleOrNull() ?: return null
+        val state = json.decodeFromString<GameState>(now[LiveGamesTable.state])
+        if (read.size >= MOST_KEPT) read.clear()
+        read[code] = Read(row[LiveGamesTable.id], now[LiveGamesTable.version], state)
+        return state
+    }
 
     /** The game in [row], with the answers of just the players that [wanted] picks, or of everyone. */
-    private fun load(row: ResultRow, wanted: ((GamePlayer) -> Boolean)? = null): GameState {
-        val state = json.decodeFromString<GameState>(row[LiveGamesTable.state])
+    private fun load(code: String, row: ResultRow, onlyLatest: Boolean = false, wanted: ((GamePlayer) -> Boolean)? = null): GameState? {
+        val state = state(code, row) ?: return null
+        return if (state.isRace) withRace(state, row, onlyLatest && state.phase == GamePhase.RACING, wanted) else withAnswers(state, row, wanted)
+    }
+
+    private fun withRace(state: GameState, row: ResultRow, onlyLatest: Boolean, wanted: ((GamePlayer) -> Boolean)?): GameState {
+        val ofGame: Op<Boolean> = RaceAnswersTable.gameId eq row[LiveGamesTable.id]
+        val answers = RaceAnswersTable.selectAll()
+            .where { if (wanted == null) ofGame else ofGame and (RaceAnswersTable.playerId inList state.players.filter(wanted).map { it.id }) }
+            .let { if (onlyLatest) it.withDistinctOn(RaceAnswersTable.playerId) else it }
+            .orderBy(RaceAnswersTable.playerId to SortOrder.ASC, RaceAnswersTable.number to if (onlyLatest) SortOrder.DESC else SortOrder.ASC)
+            .groupBy({ it[RaceAnswersTable.playerId] }) {
+                RaceAnswer(
+                    number = it[RaceAnswersTable.number],
+                    question = it[RaceAnswersTable.question], choice = it[RaceAnswersTable.choice], correct = it[RaceAnswersTable.correct],
+                    elapsedMs = it[RaceAnswersTable.elapsedMs], answeredAt = it[RaceAnswersTable.answeredAtMs],
+                    run = it[RaceAnswersTable.run], best = it[RaceAnswersTable.best], next = it[RaceAnswersTable.next],
+                )
+            }
+        return state.copy(players = state.players.map { it.copy(raced = answers[it.id].orEmpty()) })
+    }
+
+    private fun withAnswers(state: GameState, row: ResultRow, wanted: ((GamePlayer) -> Boolean)?): GameState {
         val ofGame: Op<Boolean> = LiveAnswersTable.gameId eq row[LiveGamesTable.id]
         val answers = LiveAnswersTable.selectAll()
             .where { if (wanted == null) ofGame else ofGame and (LiveAnswersTable.playerId inList state.players.filter(wanted).map { it.id }) }
@@ -73,7 +121,7 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
         return state.copy(players = state.players.map { it.copy(answers = answers[it.id].orEmpty().toMap()) })
     }
 
-    override fun byCode(code: String): GameState? = transaction(db) { gameRow(code)?.let { load(it) } }
+    override fun byCode(code: String): GameState? = transaction(db) { gameRow(code)?.let { load(code, it, onlyLatest = true) } }
 
     override fun codeOfGameBy(hostUserId: String): String? = transaction(db) {
         LiveGamesTable.select(LiveGamesTable.code).where { LiveGamesTable.hostUserId eq hostUserId }.singleOrNull()?.get(LiveGamesTable.code)
@@ -81,7 +129,7 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
 
     override fun change(code: String, now: Long, rule: (GameState) -> GameResult): GameResult? = transaction(db) {
         val row = gameRow(code, ForUpdateOption.ForUpdate) ?: return@transaction null
-        val before = load(row)
+        val before = load(code, row) ?: return@transaction null
         val result = rule(before)
         if (result is GameResult.Ok && result.state != before) {
             val id = row[LiveGamesTable.id]
@@ -90,6 +138,9 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
                 it[version] = row[version] + 1
                 it[lastActiveMs] = now
             }
+            val racing = result.state.players.filter { it.raced.isNotEmpty() }.map { it.id }.toSet()
+            val done = before.players.filter { it.raced.isNotEmpty() && it.id !in racing }.map { it.id }
+            if (done.isNotEmpty()) RaceAnswersTable.deleteWhere { (gameId eq id) and (playerId inList done) }
             saveAnswers(id, before.answersByKey(), result.state.answersByKey())
         }
         result
@@ -119,11 +170,35 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
 
     override fun answer(code: String, key: String, rule: (GameState) -> GameResult): GameResult? = transaction(db) {
         val row = gameRow(code, ForUpdateOption.PostgreSQL.ForShare()) ?: return@transaction null
-        val before = load(row) { player -> player.key == key }
+        val before = load(code, row) { player -> player.key == key } ?: return@transaction null
         val result = rule(before)
         // The same answer sent twice at once can get this far both times; the key lets only the first in.
         if (result is GameResult.Ok) insertAnswers(row[LiveGamesTable.id], result.state.answersByKey() - before.answersByKey().keys)
         result
+    }
+
+    override fun raceAnswer(code: String, key: String, rule: (GameState) -> GameResult): RaceReply? = transaction(db) {
+        val row = gameRow(code, ForUpdateOption.PostgreSQL.ForShare()) ?: return@transaction null
+        fun load() = load(code, row) { player -> player.key == key }
+        val before = load() ?: return@transaction null
+        val result = rule(before)
+        val answer = (result as? GameResult.Ok)?.state?.newRaceAnswer(before, key) ?: return@transaction RaceReply(result, kept = null)
+        val player = before.players.first { it.key == key }
+        val isKept = RaceAnswersTable.insertIgnore {
+            it[gameId] = row[LiveGamesTable.id]
+            it[playerId] = player.id
+            it[number] = answer.number
+            it[question] = answer.question
+            it[choice] = answer.choice
+            it[correct] = answer.correct
+            it[elapsedMs] = answer.elapsedMs
+            it[answeredAtMs] = answer.answeredAt
+            it[run] = answer.run
+            it[best] = answer.best
+            it[next] = answer.next
+        }.insertedCount > 0
+        // The same answer sent twice at once can get this far both times. The second is told what the first one did.
+        if (isKept) RaceReply(result, answer) else RaceReply(load()?.let { GameResult.Ok(it) } ?: result, kept = null)
     }
 
     override fun seen(code: String, playerIds: Set<String>, until: Long): Unit = transaction(db) {
@@ -152,7 +227,10 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
         }
     }
 
-    override fun close(code: String): Unit = transaction(db) { LiveGamesTable.deleteWhere { LiveGamesTable.code eq code } }
+    override fun close(code: String) {
+        transaction(db) { LiveGamesTable.deleteWhere { LiveGamesTable.code eq code } }
+        read -= code
+    }
 
     override fun closeIdle(before: Long): List<String> = transaction(db) {
         val idle = LiveGamesTable.select(LiveGamesTable.code).where { LiveGamesTable.lastActiveMs less before }.map { it[LiveGamesTable.code] }
@@ -173,10 +251,14 @@ class PostgresGameRepository(private val db: Database, private val newCode: () -
     }
 
     private companion object {
+        /** Games left open are erased by whichever server notices, so the others would keep them for good. */
+        const val MOST_KEPT = 100
+
         /** One round trip, because every server with a screen on the game asks this twice a second. */
         const val PULSE = """
             SELECT version,
-                (SELECT count(*) FROM live_answers WHERE game_id = live_games.id),
+                (SELECT count(*) FROM live_answers WHERE game_id = live_games.id)
+                    + (SELECT count(*) FROM race_answers WHERE game_id = live_games.id),
                 (SELECT string_agg(player_id || '=' || seen_until_ms, ' ') FROM live_seen WHERE game_id = live_games.id)
             FROM live_games WHERE code = ?"""
     }

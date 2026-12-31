@@ -1,9 +1,14 @@
 package net.markdrew.biblebowl.server.game
 
 import kotlinx.coroutines.runBlocking
+import net.markdrew.biblebowl.api.GameKindDto
+import net.markdrew.biblebowl.api.GameMode
+import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.PracticeKind
 import net.markdrew.biblebowl.api.QuestionStatus
+import net.markdrew.biblebowl.api.ReadingDto
 import net.markdrew.biblebowl.api.SubmitQuestionRequest
+import net.markdrew.biblebowl.api.VerseDto
 import net.markdrew.biblebowl.model.Book
 import net.markdrew.biblebowl.model.HeadingEvent
 import net.markdrew.biblebowl.model.Round
@@ -205,6 +210,46 @@ class GameCatalogTest {
         val all = VerseRef(Book.ACT, 1, 1)..VerseRef(Book.ACT, 1, 1)
         assertEquals(emptyList(), catalog.keysIn(PracticeKind.HEADING, all))
         assertEquals(emptyList(), catalog.keysIn(PracticeKind.WHAT_HAPPENS, all))
+    }
+
+    // --- races ----------------------------------------------------------------------------
+
+    private fun race(vararg kinds: PracticeKind, reading: ReadingDto) = GameSettingsDto(
+        reading, kinds.map { GameKindDto(it, on = true, reading) }, questions = 5, mode = GameMode.RACE,
+    )
+    private val whole = ReadingDto(VerseDto("SA1", 31, 1), VerseDto("SA2", 3, 41))
+
+    @Test
+    fun aRaceAsksEverythingButAtMostTwentyVerses() {
+        repeat(7) { detail("2 Samuel 3:${it + 1}") }
+        val settings = race(PracticeKind.HEADING, PracticeKind.DETAIL, PracticeKind.FILL_BLANK, reading = whole)
+        val chosen = assertNotNull(catalog().chooseGame(settings, recent = emptySet(), Random(0)))
+        val byKind = chosen.groupBy { it.asked.kind }.mapValues { it.value.size }
+        assertEquals(mapOf(PracticeKind.HEADING to 5, PracticeKind.DETAIL to 7, PracticeKind.FILL_BLANK to 20), byKind)
+        assertEquals(chosen.size, chosen.map { it.asked.itemKey }.toSet().size)
+    }
+
+    @Test
+    fun whatHappensIsAVerseWhenNobodyHasWrittenAnything() {
+        val headings = inventedStudyService(
+            StudySet("Many headings", "many", Book.ACT.chapterRange(1, 10)),
+            List(10) { chapter -> InventedChapter(*Array(3) { "Part ${chapter * 3 + it}" to listOf("Line ${chapter * 3 + it}.") }) },
+        )
+        val reading = ReadingDto(VerseDto("ACT", 1, 1), VerseDto("ACT", 10, 3))
+        fun count(events: List<HeadingEvent>) = runBlocking { PracticeCatalogs(bank, Clock.systemUTC()) { events }.forService(headings) }
+            .chooseGame(race(PracticeKind.WHAT_HAPPENS, PracticeKind.FILL_BLANK, reading = reading), emptySet(), Random(0))
+            .let { assertNotNull(it) }.groupingBy { it.asked.kind }.eachCount()
+        assertEquals(mapOf(PracticeKind.WHAT_HAPPENS to 10, PracticeKind.FILL_BLANK to 10), count(emptyList()))
+        val written = (0..29).map { HeadingEvent(VerseRef(Book.ACT, it / 3 + 1, it % 3 + 1), "Acts ${it / 3 + 1}:${it % 3 + 1}", "Event $it") }
+        assertEquals(mapOf(PracticeKind.WHAT_HAPPENS to 30, PracticeKind.FILL_BLANK to 20), count(written))
+    }
+
+    @Test
+    fun aRaceHasAtMostTwoHundredQuestionsEvenlyFromEachKind() {
+        repeat(230) { detail("2 Samuel 3:${it % 40 + 1}", choices = listOf("a", "b", "c", "x$it")) }
+        val chosen = assertNotNull(catalog().chooseGame(race(PracticeKind.HEADING, PracticeKind.DETAIL, reading = whole), emptySet(), Random(0)))
+        assertEquals(200, chosen.size)
+        assertEquals(5, chosen.count { it.asked.kind == PracticeKind.HEADING })
     }
 
     @Test

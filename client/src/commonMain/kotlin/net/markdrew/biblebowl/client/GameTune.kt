@@ -17,7 +17,7 @@ enum class GameTune(val lastsMs: Int?) {
 fun gameTune(phase: GamePhase, winnersShown: Boolean, places: Int): GameTune? = when (phase) {
     GamePhase.SETUP -> null
     GamePhase.LOBBY -> GameTune.LOBBY
-    GamePhase.READING, GamePhase.ANSWERING, GamePhase.ANSWER, GamePhase.INTERRUPTED -> GameTune.THINKING
+    GamePhase.READING, GamePhase.ANSWERING, GamePhase.ANSWER, GamePhase.INTERRUPTED, GamePhase.COUNTDOWN, GamePhase.RACING -> GameTune.THINKING
     GamePhase.PODIUM -> when {
         !winnersShown -> GameTune.DRUMROLL
         places > 0 -> GameTune.FANFARE

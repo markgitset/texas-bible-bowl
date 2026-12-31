@@ -41,6 +41,7 @@ import net.markdrew.biblebowl.api.LiveClose
 import net.markdrew.biblebowl.api.PLAYER_KEY_HEADER
 import net.markdrew.biblebowl.api.PassageDto
 import net.markdrew.biblebowl.api.PassageVerseDto
+import net.markdrew.biblebowl.api.RaceAnswerRequest
 import net.markdrew.biblebowl.api.division
 import net.markdrew.biblebowl.model.FULL_BOOK_FORMAT
 import net.markdrew.biblebowl.model.StandardStudySet
@@ -66,13 +67,16 @@ import net.markdrew.biblebowl.server.game.another
 import net.markdrew.biblebowl.server.game.chooseGame
 import net.markdrew.biblebowl.server.game.hold
 import net.markdrew.biblebowl.server.game.hostView
+import net.markdrew.biblebowl.server.game.isRace
 import net.markdrew.biblebowl.server.game.join
+import net.markdrew.biblebowl.server.game.lastMinute
 import net.markdrew.biblebowl.server.game.lock
 import net.markdrew.biblebowl.server.game.newGame
 import net.markdrew.biblebowl.server.game.next
 import net.markdrew.biblebowl.server.game.openLobby
 import net.markdrew.biblebowl.server.game.playerView
 import net.markdrew.biblebowl.server.game.problem
+import net.markdrew.biblebowl.server.game.raceAgain
 import net.markdrew.biblebowl.server.game.remove
 import net.markdrew.biblebowl.server.game.rename
 import net.markdrew.biblebowl.server.game.replay
@@ -172,7 +176,7 @@ fun Route.gameRoutes(
     }
 
     fun rememberSettings(user: UserRecord, set: StudySet, settings: GameSettingsDto) =
-        games.remember(user.id, memory(user, set)?.copy(settings = settings) ?: HostMemory(set.simpleName, settings))
+        games.remember(user.id, (memory(user, set) ?: HostMemory(set.simpleName)).afterSetting(settings))
 
     /** Applies [rule] if the game is [user]'s. */
     suspend fun ApplicationCall.changeAs(user: UserRecord, rule: (GameState) -> GameResult): GameResult =
@@ -192,7 +196,8 @@ fun Route.gameRoutes(
             if (open == null && host() == null) return@get
             val set = seasons.currentStudySet()
             val catalog = catalog(set) ?: return@get
-            call.respond(HostHomeDto(open, memory(user, set)?.settings, catalog.lastVerses.map { it.toDto() }))
+            val memory = memory(user, set) ?: HostMemory(set.simpleName)
+            call.respond(HostHomeDto(open, memory.settings, catalog.lastVerses.map { it.toDto() }, memory.race, memory.lastMode))
         }
 
         post("/games") {
@@ -233,6 +238,7 @@ fun Route.gameRoutes(
             if (command is HostCommand.Swap) {
                 val state = call.lookAs(user)?.state ?: return@post call.refuse(gameOver)
                 val catalog = catalog(state.set()) ?: return@post
+                if (state.isRace) return@post call.refuse(GameResult.Refused("not_now", "A race uses every question there is"))
                 if (command.index !in state.questions.indices) {
                     return@post call.refuse(GameResult.Refused("no_such_question", "There's no such question"))
                 }
@@ -254,6 +260,8 @@ fun Route.gameRoutes(
                         is HostCommand.Remove -> game.remove(command.id)
                         is HostCommand.HeadStart -> game.setHeadStart(command.id, command.size)
                         HostCommand.Replay -> game.replay(now)
+                        HostCommand.RaceAgain -> game.raceAgain()
+                        is HostCommand.LastMinute -> game.lastMinute(command.asking, now)
                         HostCommand.NewGame -> game.newGame()
                     }
                 },
@@ -358,6 +366,15 @@ fun Route.gameRoutes(
         else call.respondTo(result)
     }
 
+    post("/games/{code}/race/answers") {
+        val key = call.request.headers[PLAYER_KEY_HEADER].orEmpty()
+        when (val result = live.raceAnswer(call.code, key, call.receive<RaceAnswerRequest>())) {
+            null -> call.respond(HttpStatusCode.NotFound, notInGame)
+            is GameResult.Refused -> if (result.code == "not_playing") call.respond(HttpStatusCode.NotFound, notInGame) else call.refuse(result)
+            is GameResult.Ok -> result.state.viewFor(key, clock.millis())?.let { call.respond(it) } ?: call.respond(HttpStatusCode.NotFound, notInGame)
+        }
+    }
+
     // --- live connections -------------------------------------------------------------
 
     webSocket("/games/{code}/host/live") {
@@ -375,7 +392,9 @@ fun Route.gameRoutes(
         val player = live.look(call.code)?.state?.playerWith(key)
             ?: return@webSocket close(CloseReason(LiveClose.GONE, notInGame.message))
         // By key each time, so that a key stops working once the player is removed or has moved to another device.
-        show(live.watch(call.code, player.id).map { (it.state.viewFor(key, clock.millis()) ?: return@map null) to it.state.phaseEndsAt }) { it.copy(remainingMs = null) }
+        show(live.watch(call.code, player.id).map { (it.state.viewFor(key, clock.millis()) ?: return@map null) to it.state.phaseEndsAt }) {
+            it.copy(remainingMs = null, race = it.race?.copy(pauseMs = 0))
+        }
     }
 }
 
@@ -395,7 +414,7 @@ private suspend fun ApplicationCall.respondTo(result: GameResult) = when (result
 private suspend fun ApplicationCall.refuse(refused: GameResult.Refused) {
     val status = when (refused.code) {
         "game_over" -> HttpStatusCode.NotFound
-        "bad_settings", "bad_name", "bad_team" -> HttpStatusCode.BadRequest
+        "bad_settings", "bad_name", "bad_team", "too_few" -> HttpStatusCode.BadRequest
         else -> HttpStatusCode.Conflict
     }
     respond(status, ApiError(refused.code, refused.message))

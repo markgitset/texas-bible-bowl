@@ -346,6 +346,7 @@ object PlayScreen {
             val question = view.question
             val finish = view.finish
             when (view.phase) {
+                GamePhase.COUNTDOWN, GamePhase.RACING -> Unit // nobody can host a race yet
                 GamePhase.SETUP -> message("Stay here for another game", "The host is choosing the questions.")
                 GamePhase.LOBBY -> message(
                     "You're in, ${view.name}",

@@ -1,9 +1,11 @@
 package net.markdrew.biblebowl.server.data
 
 import kotlinx.serialization.Serializable
+import net.markdrew.biblebowl.api.GameMode
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.server.game.GameResult
 import net.markdrew.biblebowl.server.game.GameState
+import net.markdrew.biblebowl.server.game.RaceAnswer
 import java.security.SecureRandom
 
 /** The big screen's id among a game's players. */
@@ -20,8 +22,27 @@ data class GamePulse(val version: Long, val answers: Int, val seenUntil: Map<Str
 
 /** What a host is offered next time. [recent] holds the item keys of their last two games, newest first. */
 @Serializable
-data class HostMemory(val studySet: String, val settings: GameSettingsDto, val recent: List<List<String>> = emptyList()) {
+data class HostMemory(
+    val studySet: String,
+    /** For questions asked together; null when they have only raced. */
+    val settings: GameSettingsDto? = null,
+    val recent: List<List<String>> = emptyList(),
+    val race: GameSettingsDto? = null,
+    val lastMode: GameMode = GameMode.QUESTIONS,
+) {
+    fun afterSetting(new: GameSettingsDto): HostMemory =
+        if (new.mode == GameMode.RACE) copy(race = new, lastMode = new.mode) else copy(settings = new, lastMode = new.mode)
+
     fun afterGame(asked: List<String>): HostMemory = copy(recent = (listOf(asked) + recent).take(2))
+}
+
+/** What came of an answer in a race. [kept] is the answer, if this was the request that saved it. */
+class RaceReply(val result: GameResult, val kept: RaceAnswer?)
+
+/** The answer that the player with this [key] has now and didn't [before]. */
+internal fun GameState.newRaceAnswer(before: GameState, key: String): RaceAnswer? {
+    fun GameState.answers() = players.find { it.key == key }?.raced.orEmpty()
+    return answers().getOrNull(before.answers().size)
 }
 
 /**
@@ -31,6 +52,7 @@ data class HostMemory(val studySet: String, val settings: GameSettingsDto, val r
 interface GameRepository {
     /** Opens [state] as a new game with a code of its own; null when its host already has one open. */
     fun create(state: GameState, now: Long): GameState?
+    /** The game with every answer, except that while a race is on it has only each player's latest. */
     fun byCode(code: String): GameState?
     fun codeOfGameBy(hostUserId: String): String?
 
@@ -45,6 +67,9 @@ interface GameRepository {
      * question can't end until it is done. [rule] sees no other player's answers. Null when there's no such game.
      */
     fun answer(code: String, key: String, rule: (GameState) -> GameResult): GameResult?
+
+    /** The same for an answer in a race. */
+    fun raceAnswer(code: String, key: String, rule: (GameState) -> GameResult): RaceReply?
 
     /** Notes that these screens are connected, and count as so until [until]. */
     fun seen(code: String, playerIds: Set<String>, until: Long)
@@ -104,6 +129,14 @@ class InMemoryGameRepository(private val newCode: () -> String = ::newGameCode) 
         rule(game.state).also { result -> if (result is GameResult.Ok) game.state = result.state }
     }
 
+    override fun raceAnswer(code: String, key: String, rule: (GameState) -> GameResult): RaceReply? = synchronized(lock) {
+        val game = games[code] ?: return null
+        val before = game.state
+        val result = rule(before)
+        if (result is GameResult.Ok) game.state = result.state
+        RaceReply(result, (result as? GameResult.Ok)?.state?.newRaceAnswer(before, key))
+    }
+
     override fun seen(code: String, playerIds: Set<String>, until: Long): Unit = synchronized(lock) {
         val game = games[code] ?: return
         playerIds.forEach { game.seenUntil.merge(it, until, ::maxOf) }
@@ -111,7 +144,7 @@ class InMemoryGameRepository(private val newCode: () -> String = ::newGameCode) 
 
     override fun pulse(code: String): GamePulse? = synchronized(lock) {
         val game = games[code] ?: return null
-        GamePulse(game.version, game.state.players.sumOf { it.answers.size }, game.seenUntil.toMap())
+        GamePulse(game.version, game.state.players.sumOf { it.answers.size + it.raced.size }, game.seenUntil.toMap())
     }
 
     override fun close(code: String): Unit = synchronized(lock) { games.remove(code) }

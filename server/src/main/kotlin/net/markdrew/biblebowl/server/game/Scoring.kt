@@ -51,6 +51,15 @@ fun shareAfterGame(before: Int, right: Int, answered: Int): Int {
     return now.coerceIn(before - MOST_A_SHARE_MOVES, before + MOST_A_SHARE_MOVES)
 }
 
+/**
+ * The expected percentage after all the races of one open game, from what it would be [without] them. Only first tries
+ * count, because repeats are easier. Finishing a race says enough however few there were: otherwise someone who won
+ * without a miss would keep their head start for good.
+ */
+fun shareAfterRaces(without: Int, firstRight: Int, firstTries: Int, hasFinished: Boolean): Int =
+    if (firstTries == 0 || (firstTries < ANSWERS_TO_GO_BY && !hasFinished)) without
+    else (100.0 * firstRight / firstTries).roundToInt().coerceIn(without - MOST_A_SHARE_MOVES, without + MOST_A_SHARE_MOVES)
+
 /** Points to begin with for someone expected to get [share] percent right: half of what they'd fall behind [STRONG_SHARE]. */
 fun headStart(share: Int, questions: Int): Int =
     questions * (RIGHT_POINTS * (STRONG_SHARE - share) / 100 / 2).coerceIn(0, MOST_PER_QUESTION)

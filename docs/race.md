@@ -51,7 +51,7 @@ players it is one-on-one.
 **When it ends**
 
 1. The first player to get 10 in a row wins, and a clock gives everyone else **one more minute**.
-2. The race ends when the minute does, or sooner once everyone still racing has finished or been gone for 15 seconds.†
+2. The race ends when the minute does, or sooner once everyone still racing has finished or been gone for 10 to 17 seconds.†
 3. If nobody is getting there, the host can tap **Last minute** at any time. It starts the same clock, and the big
    screen says that the longest streak wins. The clock starts only once: someone reaching 10 during it doesn't add
    time.†
@@ -106,8 +106,8 @@ right answer in the race gets no place, which only their own phone says.†
   tries**, because repeats are easier. It takes 10 first tries, added up over the races of one open game, or finishing
   a race.† Without that last rule, a kid who won cleanly from 5 would have only 5 answers, and would keep the head
   start forever.
-- It moves at most 5 percentage points for each open game, however many races that has,† and only for someone playing
-  alone. A first try is the first time a player meets a question since the game was opened.
+- The races of one open game move it at most 5 percentage points, however many there are,† and only for someone playing
+  alone. A first try is the first time a player meets a question since the game was opened, in either kind of game.
 - **A simulation of four players** who usually get 90%, 80%, 70% and 55% right, answering equally fast, says how often
   each would win. The ranges run from nobody learning anything during a race to half of all misses being learned:
 
@@ -142,7 +142,7 @@ right answer in the race gets no place, which only their own phone says.†
 - A race uses every question in the range, up to 200.† Beyond that they are chosen at random, evenly from each kind.
   The number of questions, time to answer, pace and speed points don't apply, so they aren't shown.
 - **At most 20 of them may be worded as a verse,**† because a race can show questions faster than a host would, and
-  the ESV licence limits how much text goes out.
+  the ESV licence limits how much text goes out. That includes What happens, for headings nobody has written events for.
 - **Early weeks need more than headings.** When a reading covers only a chapter or two, there are few headings, and
   almost every answer is "1" or "2". A race needs at least 5 questions and 4 different answers. With fewer, the page
   says so and offers to add **What happens**.†
@@ -185,7 +185,8 @@ right answer in the race gets no place, which only their own phone says.†
 - **Two awards ignore head starts:**† most answered right, and best comeback, for the most questions missed and later
   gotten right. The comeback shows a name but no number, which would say how many they missed.
 - **The most missed questions,** up to five, then get a screen of their own, with their answers and no names.† They
-  are chosen by the share of players who missed them on the first try. A race has no pause to talk about an answer, so
+  are chosen by the share of players who missed them on the first try. A question that only one player was asked
+  comes after the others. A race has no pause to talk about an answer, so
   this is the time to do it.
 - **Race again** goes back to the lobby with the same players, so the host can let people in and change head starts.
   One tap starts it, with the questions mixed again. **New game** returns to the settings.

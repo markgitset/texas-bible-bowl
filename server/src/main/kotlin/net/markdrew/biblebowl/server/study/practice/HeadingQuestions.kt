@@ -104,6 +104,13 @@ internal class PlacedVerses(private val studyData: StudyData) {
     private fun String.plainSpaces() = replace('\u00A0', ' ')
 }
 
+/** How the id of a clue begins when it is a verse, and not something written about one. */
+private const val VERSE_CLUE = "v"
+
+/** The question puts a verse of the text on screen, which the ESV licence limits. */
+internal val PracticeQuestionDto.showsVerse: Boolean
+    get() = kind == PracticeKind.FILL_BLANK || (kind == PracticeKind.WHAT_HAPPENS && questionKey.substringAfterLast(':').startsWith(VERSE_CLUE))
+
 /** Which heading does this belong under? Shows something that happens there, or a verse when nobody has written any. */
 internal class WhatHappensQuestions(
     studyData: StudyData,
@@ -155,7 +162,7 @@ internal class WhatHappensQuestions(
     private fun verseClue(verse: VersePlace): Clue {
         val places = verses.placesOf(verse.ref)
         return Clue(
-            id = "v${verse.ref.absoluteVerse}",
+            id = "$VERSE_CLUE${verse.ref.absoluteVerse}",
             text = verse.text,
             reference = verse.ref.format(),
             alsoUnder = places.mapNotNull { it.heading?.title }.map(::wordingKey).toSet(),

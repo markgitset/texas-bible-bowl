@@ -86,6 +86,21 @@ class PostgresGameRepositoryTest : GameRepositoryChecks() {
     }
 
     @Test
+    fun fiftyRacersAtOnceAreAllKept() = check { games ->
+        val names = List(50) { "P$it" }
+        val code = newRace(games, *names.toTypedArray())
+        for (number in 0..3) {
+            // Each twice, and one of each pair is kept.
+            val replies = atOnce((names + names).map { name -> { games.races(code, name, RIGHT, number) } })
+            assertEquals(50, replies.count { it?.kept != null })
+        }
+        assertEquals(200, games.pulse(code)?.answers)
+        val players = assertNotNull(games.byCode(code)).players
+        assertEquals(setOf(4), players.map { it.raced.last().run }.toSet())
+        assertEquals(setOf(1), players.map { it.raced.size }.toSet(), "only the latest is read while the race is on")
+    }
+
+    @Test
     fun closingAnAccountErasesItsGameAndSettings() = check { games ->
         val state = assertNotNull(games.create(newGame("Ann"), now))
         games.remember(state.hostUserId, HostMemory("acts", testSettings))
