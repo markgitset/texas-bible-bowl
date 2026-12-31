@@ -18,14 +18,14 @@ believe they can win.
 **It has failed if** fast guessing beats knowing the headings, the same child always wins, or a kid who is behind
 gives up.
 
-**Not now:** the Find the Verse race with paper Bibles, separate pairs or brackets, racing at different times or without
-a host, and Android screens (phones use the browser).
+**Not now:** the Find the Verse race with paper Bibles, separate pairs or brackets, racing at different times or
+without a host, and Android screens (phones use the browser).
 
 ## 2. Approaches
 
 | | Good | Bad |
 |---|---|---|
-| **A. A second kind of live game (chosen)** | One Host page and one Play page; joining, names, teams, ranges, music and the podium are already there | Changes code the current game depends on, so that game is retested each time |
+| **A. A second kind of live game (chosen)** | One Host page and one Play page; joining, names, teams, ranges, music and the podium are already there | The race needs its own rules and its own way of saving answers, beside code the current game depends on, so that game is retested each time |
 | B. A page of its own | The current game stays untouched | Two places to host, and joining and reconnecting built twice |
 | C. The race runs on each device | Keeps going through a dropped connection | The right answers would be on the kids' devices, and progress could be faked |
 
@@ -35,23 +35,29 @@ players it is one-on-one.
 ## 3. The race
 
 - **First to 10 right in a row wins.** A miss sends a player back to where they started: 0, or their head start.
-- **Everyone goes at their own pace.** A right answer brings the next question at once. The first tap is final.
-- **Each player gets their own order,** so a neighbor's screen is little help.
-- **After a miss,** the phone shows the right answer for three seconds, then goes on. The missed question comes back
-  after four others.
-- Nobody sees a question again until they have been through all of them, apart from the ones they missed. Then they are
-  mixed again.†
+- **Everyone goes at their own pace.** A right answer brings the next question at once, with a brief green check above
+  it. The first tap is final, but taps in the first 0.4 seconds of a question are ignored, so a double tap can't end a
+  streak.†
+- **Each player gets their own order,** with the kinds mixed, so a neighbor's screen is little help.
+- **After a miss,** the phone shows the right answer for three seconds, then goes on. The server holds the pause, so
+  reloading the page doesn't skip it.
+- **The missed question comes back after four others,** and again if it is missed again. With few questions it may
+  come sooner, but never twice running.† Otherwise nobody sees a question again until they have been through all of
+  them.
 - **There is no time limit on a question.** Stopping to think only costs time.
 - Everyone starts together, after a 3-2-1.†
 
 **When it ends**
 
 1. The first player to get 10 in a row wins, and a clock gives everyone else **one more minute**.
-2. The race ends when the minute does, or sooner if everyone connected has finished.†
-3. If nobody is getting there, the host can tap **Last minute** at any time. It starts the same clock.
+2. The race ends when the minute does, or sooner once everyone still racing has finished or been gone for 15 seconds.†
+3. If nobody is getting there, the host can tap **Last minute** at any time. It starts the same clock, and the big
+   screen says that the longest streak wins. The clock starts only once: someone reaching 10 during it doesn't add
+   time.†
 
-**Places:** whoever reached 10, in the order they got there, then everyone else by their longest streak during the race,
-head start included. A late miss doesn't undo a good run. Equal streaks share a place.†
+**Places:** whoever reached 10, in the order their answers arrived, then everyone else by their longest streak during
+the race, head start included. A late miss doesn't undo a good run. Equal streaks share a place.† Someone with no
+right answer in the race gets no place, which only their own phone says.†
 
 ## 4. Head starts
 
@@ -80,10 +86,15 @@ head start included. A late miss doesn't undo a good run. Equal streaks share a 
 | Under 60% | 5 | Elementary, or too young for a division |
 
 - Guests start at 0. The host can tap any name in the lobby to change theirs, as in the live game: none, small (2),
-  medium (3) or large (5).† The host can also turn head starts off for everyone.
-- A team starts from the average of its members' expected shares.†
-- **Only a first try at each question** moves someone's expected share, because repeats are easier. As in the live
-  game, it takes at least 10 of them, played alone, and moves at most 5 percentage points a race.
+  medium (3) or large (5).† The host can also turn head starts off for everyone. Head starts are fixed once a race
+  begins.†
+- A team starts at the average of its members' starting places, rounded, with guests as 0.†
+- **They shrink as someone improves.** After a race, the expected share moves toward how they did on their **first
+  tries**, because repeats are easier. It takes 10 first tries, added up over the races of one open game, or finishing
+  a race.† Without that last rule, a kid who won cleanly from 5 would have only 5 answers, and would keep the head
+  start forever.
+- It moves at most 5 percentage points for each open game, however many races that has,† and only for someone playing
+  alone. A first try is the first time a player meets a question since the game was opened.
 - **A simulation of four players** who usually get 90%, 80%, 70% and 55% right, answering equally fast, says how often
   each would win. The ranges run from nobody learning anything during a race to half of all misses being learned:
 
@@ -115,10 +126,16 @@ head start included. A late miss doesn't undo a good run. Equal streaks share a 
 ```
 
 - **Chapter headings, cumulative,** is what a race asks at first. The host can tick any of the other kinds.
-- A race uses every question in the range, up to 200 chosen at random.† The number of questions, time to answer, pace
-  and speed points don't apply, so they aren't shown.
-- With fewer than 10 questions the page says how few there are, and that they will repeat. It needs at least 5.†
-- The two kinds of game remember their settings separately, except this week's reading, which they share.†
+- A race uses every question in the range, up to 200.† Beyond that they are chosen at random, evenly from each kind.
+  The number of questions, time to answer, pace and speed points don't apply, so they aren't shown.
+- **At most 20 of them may be worded as a verse,**† because a race can show questions faster than a host would, and
+  the ESV licence limits how much text goes out.
+- **Early weeks need more than headings.** When a reading covers only a chapter or two, there are few headings, and
+  almost every answer is "1" or "2". A race needs at least 5 questions and 4 different answers. With fewer, the page
+  says so and offers to add **What happens**.†
+- Preview lists the questions. They can't be swapped, since a race uses all of them.†
+- The two kinds of game remember their settings separately, except this week's reading, which they share.† A race
+  doesn't affect which questions the other kind of game picks next.
 
 ## 6. On screen
 
@@ -131,50 +148,63 @@ head start included. A late miss doesn't undo a good run. Equal streaks share a 
  Joel   ▓▓▓▓▓█░░░░   6                     [ 1 ]  [ 2 ]
                                            [ 3 ]  [ 4 ]
  ▓ = head start, never lost
-                      [Last minute]        5 in a row
+                      [Last minute]        5 of 10
 ```
 
-- **The big screen shows everyone's streak,** and shows it drop, but never which question was missed. Head starts have
-  no skill label.
+- **The big screen shows everyone's streak,** and shows it drop, but never which question was missed. The
+  question-by-question game never shows who missed. A race can't hide it, and the drops are part of the fun. Head
+  starts have no skill label.
+- **Phones say "5 of 10",** and after a miss "Back to 3", since with a head start it isn't really 5 in a row.
 - **Names stay in one order for the whole race,**† so nobody sits at the bottom. With many players the tracks go into
-  columns and shrink; the screen never scrolls.
+  columns and shrink; the screen never scrolls. The address and code stay up until the last minute, for latecomers.
 - When someone wins, the big screen says so and every screen shows the minute counting down.
+- **Last minute** is a button only, with no key, because it can't be undone. The countdown takes its place.†
 - **A right answer is green and a miss is red,** with a check or a cross, as in the live game.
 - Whoever finishes sees their place on their phone and waits for the podium.†
-- **Music:** the thinking tune plays all through the race and quickens in the last minute. It never stops.†
+- **Music:** the thinking tune plays all through the race, a step quicker in the last minute and quicker still in its
+  last ten seconds. It never stops.†
 
 **Afterward**
 
-- **The podium** is the live game's: third, second, then first, with a name's longest streak where its points would be.
-- **Two awards ignore head starts:**† most right answers, and most comebacks, meaning questions missed and later
-  gotten right.
-- **The most missed questions,** up to five, are listed with their answers and no names.† A race has no pause to talk
-  about an answer, so this is the time to do it.
-- **Race again** keeps the players, starts everyone over and mixes the questions again. **New game** returns to the
-  settings.
+- **The podium** is the live game's: third, second, then first. Finishers show their time, and anyone else their
+  longest streak.†
+- **Two awards ignore head starts:**† most answered right, and best comeback, for the most questions missed and later
+  gotten right. The comeback shows a name but no number, which would say how many they missed.
+- **The most missed questions,** up to five, then get a screen of their own, with their answers and no names.† They
+  are chosen by the share of players who missed them on the first try. A race has no pause to talk about an answer, so
+  this is the time to do it.
+- **Race again** goes back to the lobby with the same players, so the host can let people in and change head starts.
+  One tap starts it, with the questions mixed again. **New game** returns to the settings.
 
 ## 7. Joining and leaving
 
 - Joining is the live game's: `/play`, a 5-digit code, a guest's first name, and one device for each player or team.
-- People can join late, until the last minute starts. After that they wait for the next race.†
+- People can join late, and start at once with their head start. Anyone who joins after the last minute begins waits
+  for the next race, with no track and no place in this one.†
 - **A phone that drops out** comes back to the same question with its streak.
+- **A player the host removes** disappears, and everyone behind them moves up a place. If they had won, the clock goes
+  on.†
 - **If the big screen drops out,** the race goes on, since nobody needs the host to play.† The podium waits for it.
-- **If a server stops,** another carries the race on. If none was running when the last minute should have ended, the
-  minute starts again once one is back.†
+- **If a server stops,** another carries the race on. If none was running when the 3-2-1 or the last minute should
+  have ended, it starts again once one is back.† Time lost in the middle of the minute isn't given back.
 
 ## 8. What it remembers
 
 - **A miss goes into a signed-in player's daily review,** at any point in the race. A right answer counts only on the
   first try, by the live game's rules.†
-- Only first tries add to the question totals.†
+- Each answer is recorded as it is given, so ending a race early loses nothing.
+- Only first tries add to the question totals.† Time taken counts as at most a minute, since a phone may be left on a
+  table.†
 - Teams and guests are treated as in the live game, and everything about the race is erased when the game is.
 - The privacy page changes in the same release: the big screen shows every player's streak, not only the top five.
 
 ## 9. Limits that must hold
 
 - **The right answer goes to a player only after they have answered,** and only the server keeps streaks and places.
+- **A slow connection costs as little as possible.** The reply to an answer brings the next question with it, so
+  nobody waits for the big screen or for a live connection. The big screen may be half a second behind.
 - **Nothing about a race is kept only in one server's memory.** Up to 50 devices answer whenever they like, so one
-  player's answer must not hold up another's.
+  player's answer must not hold up another's. Tested with 50 on two servers before release.
 - **ESV licence:** a device gets at most one verse per question.
 - **Any season's book,** and sets with several books.
 - **A heading that appears in several places** accepts any of them, as everywhere else.
