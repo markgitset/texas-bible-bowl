@@ -219,24 +219,29 @@ internal val GamePlayer.comebacks: Int
         .count { miss -> raced.dropWhile { it !== miss }.any { it.question == miss.question && it.correct } }
 
 /**
- * Up to five that the largest shares of players missed on their first try, most missed first. One more is counted as
- * having been right about each, so that one person's miss doesn't outrank a question that several people were asked.
+ * Up to five that the largest shares of players missed on their first try, most missed first. What only one player was asked
+ * comes last, so that one person's miss doesn't outrank a question that several people were asked.
  */
 fun GameState.mostMissed(): List<GameQuestion> {
     val tries = players.flatMap { it.firstTries }.groupBy({ it.question }, { it.correct }).filterValues { false in it }
-    return tries.keys.sortedByDescending { question -> tries.getValue(question).let { all -> all.count { !it } / (all.size + 1.0) } }
-        .take(MOST_MISSED_SHOWN).map { questions[it] }
+    return tries.entries.sortedWith(
+        compareBy<Map.Entry<Int, List<Boolean>>> { (_, all) -> all.size == 1 }
+            .thenByDescending { (_, all) -> all.count { !it } / all.size.toDouble() }
+            .thenByDescending { (_, all) -> all.size },
+    ).take(MOST_MISSED_SHOWN).map { questions[it.key] }
 }
 
 /** True when [answer] is the first time that [player] has been asked that question since this game was opened. */
 fun GameState.isFirstTry(player: GamePlayer, answer: RaceAnswer): Boolean =
-    keyOf(answer) !in player.tally.met && player.raced.first { it.question == answer.question } == answer
+    !player.tally.hasMet(keyOf(answer)) && player.raced.first { it.question == answer.question } == answer
+
+private fun RaceTally.hasMet(key: String) = key in met || key in seen
 
 private fun GameState.keyOf(answer: RaceAnswer): String = questions[answer.question].asked.itemKey
 
 /** [player]'s tally with this race in it, and what it says they can now be expected to get right. */
 private fun GameState.tallied(player: GamePlayer): Pair<RaceTally, Int?> {
-    val fresh = player.firstTries.filter { keyOf(it) !in player.tally.met }
+    val fresh = player.firstTries.filterNot { player.tally.hasMet(keyOf(it)) }
     val tally = player.tally.run {
         copy(
             met = met + fresh.map(::keyOf), firstRight = firstRight + fresh.count { it.correct },
@@ -248,12 +253,19 @@ private fun GameState.tallied(player: GamePlayer): Pair<RaceTally, Int?> {
     return tally.copy(moved = tally.moved + after - before) to after
 }
 
-internal fun GameState.shareAfterRaces(player: GamePlayer): Int? = tallied(player).second
+/** Null for a team, and for someone who sat this race out. */
+internal fun GameState.shareAfterRaces(player: GamePlayer): Int? = if (player.raced.isEmpty()) null else tallied(player).second
 
-/** Ready for another race, with this one counted. */
-internal fun GameState.afterRace(player: GamePlayer): GamePlayer =
-    if (player.raced.isEmpty()) player.copy(isWaiting = false)
-    else player.copy(raced = emptyList(), isWaiting = false, tally = tallied(player).first)
+/** Ready for another game, with this one counted for any races to come. */
+internal fun GameState.afterRace(player: GamePlayer): GamePlayer = player.copy(
+    raced = emptyList(),
+    isWaiting = false,
+    tally = when {
+        player.raced.isNotEmpty() -> tallied(player).first
+        isRace || phase != GamePhase.PODIUM -> player.tally
+        else -> player.tally.copy(seen = player.tally.seen + questions.drop(player.from).map { it.asked.itemKey })
+    },
+)
 
 /** Back to the lobby, with the same players and questions. */
 fun GameState.raceAgain(): GameResult =

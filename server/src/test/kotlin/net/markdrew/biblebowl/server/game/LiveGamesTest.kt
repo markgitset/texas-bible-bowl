@@ -440,14 +440,20 @@ class LiveGamesTest {
     }
 
     @Test
-    fun aSecondMissIsKeptButNotCounted() = live {
+    fun missingWhatWasRightBeforeIsKeptButNotCounted() = live {
         val server = Server()
-        val code = newRace(signedIn("Ann"))
+        val code = newRace(signedIn("Ann", share = 90))
         server.next(code)
         pass(3_000)
         assertNotNull(server.live.look(code))
-        repeat(12) { server.race(code, "Ann", WRONG) }
-        assertTrue(practice.questionTotals("acts").all { it.asked == 1 })
+        fun next() = assertNotNull(store.byCode(code)).run { "H:" + (players.single().raced.lastOrNull()?.next ?: firstQuestion(players.single())) }
+        fun levels() = practice.memory("p-Ann", "acts").mapValues { it.value.level }
+        // Every third new question is missed, so that the race goes on until one that was right comes around again.
+        while (levels()[next()] != 1) server.race(code, "Ann", if (next() in levels() || levels().size % 3 != 2) RIGHT else WRONG)
+        val again = next()
+        server.race(code, "Ann", WRONG)
+        assertEquals(0, levels()[again])
+        assertEquals(List(levels().size) { 1 }, practice.questionTotals("acts").map { it.asked })
     }
 
     @Test

@@ -51,6 +51,8 @@ data class RaceAnswer(
 data class RaceTally(
     /** The item keys they have been asked. Only the first time says what they know. */
     val met: Set<String> = emptySet(),
+    /** The same for what the other kind of game asked them. It counts for that game, and so not here. */
+    val seen: Set<String> = emptySet(),
     val firstRight: Int = 0,
     val hasFinished: Boolean = false,
     /** How far races have moved their expected share. */

@@ -146,8 +146,11 @@ class FullRaceTest {
             assertEquals(RACERS, finish.of)
         }
         val finished = racers.filter { racer -> racer.outcomes.takeLast(TO_WIN).let { it.size == TO_WIN && false !in it } }
-        assertEquals((1..finished.size).toList(), finished.map { it.view.value!!.finish!!.place }.sorted(), "nobody shares a place with a finisher")
-        assertEquals(listOf(finished.single { it.view.value!!.finish!!.place == 1 }.name), end.podium.last().names)
+        // Two answers can arrive in the same millisecond, and then they share a place.
+        val places = finished.map { it.view.value!!.finish!!.place }.sorted()
+        assertEquals(places.map { place -> places.count { it < place } + 1 }, places, "finishers come first")
+        assertTrue(racers.filter { it !in finished }.all { it.view.value!!.finish!!.place > finished.size })
+        assertEquals(racers.filter { it.view.value!!.finish!!.place == 1 }.map { it.name }.toSet(), end.podium.last().names.toSet())
         assertNull(end.top)
     }
 }
