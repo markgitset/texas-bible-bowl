@@ -1,10 +1,12 @@
 package net.markdrew.biblebowl.client
 
 import net.markdrew.biblebowl.api.GameKindDto
+import net.markdrew.biblebowl.api.GameScope
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.PracticeKind
 import net.markdrew.biblebowl.api.ReadingDto
 import net.markdrew.biblebowl.api.VerseDto
+import net.markdrew.biblebowl.api.usualScope
 import net.markdrew.biblebowl.model.bookByCode
 
 /** Headings and what happens are about whole chapters, however much of the last one was read. */
@@ -16,20 +18,35 @@ class GameSetup(val chapters: List<VerseDto>) {
     fun firstGame(): GameSettingsDto {
         val reading = ReadingDto(chapters.first().copy(verse = 1), chapters.first())
         return GameSettingsDto(
-            reading, PracticeKind.entries.map { GameKindDto(it, on = it != PracticeKind.FILL_BLANK, it.usualFor(reading)) },
+            reading, PracticeKind.entries.map { GameKindDto(it, on = it != PracticeKind.FILL_BLANK, versesFor(it, it.usualScope, reading)) },
         )
     }
 
-    /** [settings] for this week's [reading]. Every kind moves with it but those the host has given a reading of their own. */
-    fun withReading(settings: GameSettingsDto, reading: ReadingDto): GameSettingsDto = settings.copy(
-        reading = reading,
-        kinds = settings.kinds.map {
-            if (it.reading == it.kind.usualFor(settings.reading)) it.copy(reading = it.kind.usualFor(reading)) else it
-        },
+    /** [saved] settings brought up to date, or a first game's. This week's reading starts over when it isn't in this study set. */
+    fun startingFrom(saved: GameSettingsDto?): GameSettingsDto {
+        val first = firstGame()
+        if (saved == null) return first
+        val isInSet = listOf(saved.reading.from, saved.reading.to).all { indexOf(it) >= 0 }
+        return withReading(saved, if (isInSet) saved.reading else first.reading)
+    }
+
+    /** [settings] for this week's [reading], which each kind's own verses follow by its scope. */
+    fun withReading(settings: GameSettingsDto, reading: ReadingDto): GameSettingsDto =
+        settings.copy(reading = reading, kinds = settings.kinds.map { it.copy(reading = versesFor(it.kind, it.scope, reading)) })
+
+    fun withScope(settings: GameSettingsDto, kind: PracticeKind, scope: GameScope): GameSettingsDto = settings.copy(
+        kinds = settings.kinds.map { if (it.kind == kind) it.copy(scope = scope, reading = versesFor(kind, scope, settings.reading)) else it },
     )
 
-    private fun PracticeKind.usualFor(reading: ReadingDto): ReadingDto =
-        if (asksWholeChapters) ReadingDto(chapters.first().copy(verse = 1), lastVerse(reading.to)) else reading
+    private fun versesFor(kind: PracticeKind, scope: GameScope, week: ReadingDto): ReadingDto {
+        val first = chapters.first().copy(verse = 1)
+        val verses = when (scope) {
+            GameScope.WEEK -> week
+            GameScope.CUMULATIVE -> week.copy(from = first)
+            GameScope.ALL -> ReadingDto(first, chapters.last())
+        }
+        return if (kind.asksWholeChapters) ReadingDto(verses.from.copy(verse = 1), lastVerse(verses.to)) else verses
+    }
 
     fun startingAt(reading: ReadingDto, from: VerseDto): ReadingDto =
         if (isBefore(reading.to, from)) ReadingDto(from, lastVerse(from)) else reading.copy(from = from)

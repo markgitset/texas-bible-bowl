@@ -23,6 +23,8 @@ import net.markdrew.biblebowl.web.friendlyError
 import net.markdrew.biblebowl.web.isOnPage
 import net.markdrew.biblebowl.web.ui.GameClock
 import net.markdrew.biblebowl.web.ui.GameMusic
+import net.markdrew.biblebowl.web.ui.NextIn
+import net.markdrew.biblebowl.web.ui.afterAnswer
 import net.markdrew.biblebowl.web.ui.ScreenKeys
 import net.markdrew.biblebowl.web.ui.askLine
 import net.markdrew.biblebowl.web.ui.chip
@@ -150,7 +152,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         if (new.phase == GamePhase.SETUP) return window.location.replace("#${Routes.HOST}")
         if (!::stage.isInitialized) build()
         view = new
-        new.remainingMs?.let { music.clock(it, new.settings.seconds) }
+        music.clock(new.remainingMs.takeIf { new.phase == GamePhase.ANSWERING }, new.settings.seconds)
         music.play(gameTune(new.phase, new.awards != null, new.podium.size), new.podium.size)
         val key = listOf(new.phase, new.asking, new.podium.size, new.awards != null)
         val names = listOf(new.top, new.podium, new.awards)
@@ -250,7 +252,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         var made: GameClock? = null
         child("div", "tbb-question-top") {
             child("div", text = (if (view.isReplay) "Replay: " else "") + "${view.number} of ${view.total}")
-            child("div", "flex-grow-1") { if (clock) made = GameClock(this, view.settings.seconds * 1000) }
+            child("div", "flex-grow-1 tbb-question-middle") { if (clock) made = GameClock(this, view.settings.seconds * 1000) }
         }
         child("div", "tbb-ask") {
             child("span", text = view.question?.kind?.askLine.orEmpty())
@@ -289,6 +291,8 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     private fun answer(answer: GameAnswerDto) {
         val question = view.question ?: return
         scene.questionTop(clock = false)
+        val next = NextIn(scene.querySelector(".tbb-question-middle")!!, afterAnswer(view.number, view.total), "text-end")
+        refresh = { next.set(it.remainingMs) }
         val prompt = scene.child("h1", "tbb-prompt tbb-prompt-answered", question.prompt)
         val most = answer.counts.maxOrNull()?.coerceAtLeast(1) ?: 1
         lateinit var results: HTMLElement
@@ -298,13 +302,13 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                     question.choices.forEachIndexed { index, choice ->
                         val isRight = index == answer.correctChoice
                         val count = answer.counts.getOrElse(index) { 0 }
-                        child("li", "tbb-result ${choiceColor(index)}" + if (isRight) " tbb-result-right" else "") {
+                        child("li", "tbb-result ${choiceColor(index)}" + if (isRight) " tbb-result-right" else " tbb-result-wrong") {
                             child("span", "tbb-result-bar") { style.width = "${100 * count / most}%" }
                             choiceMark(index)
                             child("span", "tbb-choice-text", choice) {
                                 if (isRight) child("span", "visually-hidden", " (the right answer)")
                             }
-                            if (isRight) child("span", "tbb-result-check", "✓") { setAttribute("aria-hidden", "true") }
+                            child("span", "tbb-result-check", if (isRight) "✓" else "✗") { setAttribute("aria-hidden", "true") }
                             child("span", "tbb-result-count", "$count")
                         }
                     }

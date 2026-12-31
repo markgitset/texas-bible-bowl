@@ -3,21 +3,15 @@ package net.markdrew.biblebowl.client
 import net.markdrew.biblebowl.api.GamePhase
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GameTuneTest {
 
     @Test
-    fun theLobbyAndTheClockHaveTheirOwnTunes() {
+    fun musicPlaysFromTheLobbyToTheLastAnswer() {
         assertEquals(GameTune.LOBBY, gameTune(GamePhase.LOBBY, winnersShown = false, places = 0))
-        assertEquals(GameTune.THINKING, gameTune(GamePhase.ANSWERING, winnersShown = false, places = 0))
-    }
-
-    @Test
-    fun itIsQuietWhileSomeoneReadsOrTalks() {
-        for (phase in listOf(GamePhase.SETUP, GamePhase.READING, GamePhase.ANSWER, GamePhase.INTERRUPTED)) {
-            assertNull(gameTune(phase, winnersShown = false, places = 0), "$phase")
+        for (phase in listOf(GamePhase.READING, GamePhase.ANSWERING, GamePhase.ANSWER, GamePhase.INTERRUPTED)) {
+            assertEquals(GameTune.THINKING, gameTune(phase, winnersShown = false, places = 0), "$phase")
         }
     }
 
@@ -29,7 +23,17 @@ class GameTuneTest {
 
     @Test
     fun nobodyOnThePodiumMeansNoFanfare() {
-        assertNull(gameTune(GamePhase.PODIUM, winnersShown = true, places = 0))
+        assertEquals(GameTune.LOBBY, gameTune(GamePhase.PODIUM, winnersShown = true, places = 0))
+    }
+
+    @Test
+    fun somethingFollowsEveryTuneThatEnds() {
+        assertEquals(GameTune.LOBBY, GameTune.FANFARE.next)
+        for (tune in GameTune.entries) {
+            assertEquals(tune.lastsMs == null, tune.next == null, "$tune")
+            assertEquals(tune.lastsMs == null, tune.loops, "$tune")
+            assertTrue(tune.next?.loops != false, "$tune")
+        }
     }
 
     @Test

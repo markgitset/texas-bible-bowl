@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import net.markdrew.biblebowl.api.GAME_SECONDS
 import net.markdrew.biblebowl.api.GameKindDto
 import net.markdrew.biblebowl.api.GamePhase
+import net.markdrew.biblebowl.api.GameScope
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.HostCommand
 import net.markdrew.biblebowl.api.HostHomeDto
@@ -15,7 +16,6 @@ import net.markdrew.biblebowl.api.ReadingDto
 import net.markdrew.biblebowl.api.VerseDto
 import net.markdrew.biblebowl.client.ApiException
 import net.markdrew.biblebowl.client.GameSetup
-import net.markdrew.biblebowl.client.asksWholeChapters
 import net.markdrew.biblebowl.model.bookByCode
 import net.markdrew.biblebowl.web.Routes
 import net.markdrew.biblebowl.web.Session
@@ -32,6 +32,15 @@ import net.markdrew.biblebowl.web.ui.wakingSpinner
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLSelectElement
+
+private val SCOPES = listOf("This week" to GameScope.WEEK, "Cumulative" to GameScope.CUMULATIVE, "Entire study set" to GameScope.ALL)
+
+private const val ABOUT_SPEED =
+    "A right answer earns 1,000 points. A quick one earns up to 200 more, shrinking to 0 as time runs out. A wrong answer earns nothing."
+
+private const val ABOUT_HEAD_STARTS =
+    "Players who usually miss more begin with extra points, up to 200 a question, to make up about half the difference. " +
+        "It comes from their past games, or their division if they're new. Guests get none unless you tap their name in the lobby."
 
 /** Goes to the sign-in form if that is why a host's request failed. True when it did. */
 internal fun wentToSignIn(e: Throwable): Boolean {
@@ -113,9 +122,7 @@ object HostScreen {
     /** The settings, and the questions chosen by them once the host has asked to see them. */
     private class Setup(private val body: HTMLElement, home: HostHomeDto, private var game: HostViewDto?) {
         private val setup = GameSetup(home.chapters)
-        private var settings: GameSettingsDto = game?.settings ?: home.settings ?: setup.firstGame()
-        /** Which kinds have their verses open for changing. */
-        private val changing = mutableSetOf<Int>()
+        private var settings: GameSettingsDto = setup.startingFrom(game?.settings ?: home.settings)
         /** Settings that the host has been told have too few questions, and may start anyway. */
         private var knownShort: GameSettingsDto? = null
         private var showsAnswers = false
@@ -137,7 +144,7 @@ object HostScreen {
             body.child("div", "card section-card mb-3") {
                 child("div", "card-body") {
                     child("h2", "h5 card-title mt-0", "This week's reading")
-                    readingPicker("week", settings.reading, wholeChapters = false) {
+                    readingPicker("week", settings.reading) {
                         settings = setup.withReading(settings, it)
                     }
                     child("h2", "h5 mt-4", "Ask about")
@@ -176,36 +183,35 @@ object HostScreen {
         }
 
         private fun HTMLElement.kindLine(index: Int, line: GameKindDto) {
-            fun change(new: GameKindDto) {
-                settings = settings.copy(kinds = settings.kinds.mapIndexed { i, old -> if (i == index) new else old })
-            }
-            child("div", "border-top py-2") {
-                child("div", "d-flex flex-wrap align-items-center column-gap-3") {
-                    child("div", "form-check mb-0 flex-grow-1") {
-                        val box = child("input", "form-check-input") as HTMLInputElement
-                        box.type = "checkbox"
-                        box.id = "kind-$index"
-                        box.setAttribute("data-id", "kind-$index")
-                        box.checked = line.on
-                        box.addEventListener("change", { change(line.copy(on = box.checked)); draw() })
-                        child("label", "form-check-label", line.kind.gameLabel) { setAttribute("for", box.id) }
-                    }
-                    child("span", if (line.on) "" else "text-muted", setup.label(line.reading))
-                    button(if (index in changing) "Done" else "Change", "btn-link btn-sm p-0", id = "change-$index") {
-                        if (!changing.remove(index)) changing += index
+            child("div", "border-top py-3") {
+                child("div", "form-check mb-0") {
+                    val box = child("input", "form-check-input") as HTMLInputElement
+                    box.type = "checkbox"
+                    box.id = "kind-$index"
+                    box.setAttribute("data-id", "kind-$index")
+                    box.setAttribute("aria-describedby", "kind-$index-about")
+                    box.checked = line.on
+                    box.addEventListener("change", {
+                        settings = settings.copy(kinds = settings.kinds.mapIndexed { i, old -> if (i == index) old.copy(on = box.checked) else old })
                         draw()
-                    }
-                }
-                if (index in changing) {
-                    child("div", "mt-2") {
-                        readingPicker("kind-$index", line.reading, line.kind.asksWholeChapters) { change(line.copy(reading = it)) }
+                    })
+                    child("label", "form-check-label fw-semibold", line.kind.gameLabel) { setAttribute("for", box.id) }
+                    child("div", "small text-muted", line.kind.gameAbout) { id = "kind-$index-about" }
+                    if (line.on) {
+                        child("div", "d-flex flex-wrap align-items-baseline column-gap-3 mt-2") {
+                            chipRow(SCOPES, line.scope, keyGroup = "scope-$index", name = "What ${line.kind.gameLabel} asks about") {
+                                settings = setup.withScope(settings, line.kind, it)
+                                draw()
+                            }
+                            child("span", text = setup.label(line.reading))
+                        }
                     }
                 }
             }
         }
 
-        /** From one verse to another, or one chapter to another. */
-        private fun HTMLElement.readingPicker(id: String, reading: ReadingDto, wholeChapters: Boolean, onChange: (ReadingDto) -> Unit) {
+        /** From one verse to another. */
+        private fun HTMLElement.readingPicker(id: String, reading: ReadingDto, onChange: (ReadingDto) -> Unit) {
             fun HTMLElement.pick(end: String, at: VerseDto, change: (VerseDto) -> ReadingDto) {
                 child("div", "d-flex align-items-center gap-1") {
                     fun picked(verse: VerseDto) {
@@ -217,11 +223,9 @@ object HostScreen {
                         // A new chapter begins at its beginning and ends at its end.
                         picked(setup.chapters[it].let { last -> if (end == "from") last.copy(verse = 1) else last })
                     }
-                    if (!wholeChapters) {
-                        append(":")
-                        select("$id-$end-verse", "Verse it ${if (end == "from") "begins" else "ends"} at", (1..setup.lastVerse(at).verse).map { "$it" }, at.verse - 1) {
-                            picked(at.copy(verse = it + 1))
-                        }
+                    append(":")
+                    select("$id-$end-verse", "Verse it ${if (end == "from") "begins" else "ends"} at", (1..setup.lastVerse(at).verse).map { "$it" }, at.verse - 1) {
+                        picked(at.copy(verse = it + 1))
                     }
                 }
             }
@@ -264,18 +268,18 @@ object HostScreen {
                 input.addEventListener("change", { input.value = "${settings.questions}" })
             }
             child("div", "mb-1", "Time to answer")
-            chipRow(GAME_SECONDS.map { "$it seconds" to it }, settings.seconds, keyGroup = "seconds") {
+            chipRow(GAME_SECONDS.map { "$it seconds" to it }, settings.seconds, keyGroup = "seconds", name = "Time to answer") {
                 settings = settings.copy(seconds = it)
                 draw()
             }
             child("div", "mb-1 mt-3", "After each answer")
-            chipRow(listOf("Wait for me" to false, "Go on by itself" to true), settings.auto, keyGroup = "auto") {
+            chipRow(listOf("Wait for me" to false, "Go on by itself" to true), settings.auto, keyGroup = "auto", name = "After each answer") {
                 settings = settings.copy(auto = it)
                 draw()
             }
             child("div", "mt-3") {
-                optionSwitch("Extra points for speed", settings.speedBonus) { settings = settings.copy(speedBonus = it); draw() }
-                optionSwitch("Head starts for players who find it harder", settings.headStarts) { settings = settings.copy(headStarts = it); draw() }
+                optionSwitch("Extra points for speed", settings.speedBonus, ABOUT_SPEED) { settings = settings.copy(speedBonus = it); draw() }
+                optionSwitch("Head starts for players who find it harder", settings.headStarts, ABOUT_HEAD_STARTS) { settings = settings.copy(headStarts = it); draw() }
             }
         }
 
@@ -373,6 +377,14 @@ internal val PracticeKind.gameLabel: String
         PracticeKind.WHAT_HAPPENS -> "What happens"
         PracticeKind.DETAIL -> "Study guide questions"
         PracticeKind.FILL_BLANK -> "Fill in the blank"
+    }
+
+private val PracticeKind.gameAbout: String
+    get() = when (this) {
+        PracticeKind.HEADING -> "Given a chapter heading, select the chapter in which it begins."
+        PracticeKind.WHAT_HAPPENS -> "Given a description of an event, select the chapter heading in which it occurs."
+        PracticeKind.DETAIL -> "A multiple choice question from the study guide."
+        PracticeKind.FILL_BLANK -> "Given a quotation, select the missing word."
     }
 
 /** A plain button. [id] lets a page that is drawn again put the keyboard back where it was. */
