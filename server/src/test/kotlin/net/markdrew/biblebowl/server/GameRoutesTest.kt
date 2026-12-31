@@ -513,7 +513,7 @@ class GameRoutesTest {
         assertEquals(HttpStatusCode.NotFound to "not_in_game", tryAnswer("Ann", 0, 1).refused())
         assertEquals(LiveClose.GONE, playerLive("Ann").closedBecause())
         // No telling from this which codes are real.
-        code = "99999"
+        code = NO_GAME
         assertEquals(HttpStatusCode.NotFound to "not_in_game", trySees("Ann").refused())
         assertEquals(HttpStatusCode.NotFound to "not_in_game", tryAnswer("Ann", 0, 1).refused())
     }
@@ -549,7 +549,7 @@ class GameRoutesTest {
         openLobby()
         join("Ann")
         val open = code
-        code = "99999"
+        code = NO_GAME
         repeat(30) { request(HttpMethod.Get, "/games/$code") }
         repeat(30) { tryJoin("Ben") }
         code = open

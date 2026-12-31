@@ -32,6 +32,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** A code that no game is ever given: they start at 10000. */
+internal const val NO_GAME = "00000"
+
 /** What game storage promises, checked against both the in-memory and the Postgres versions. */
 abstract class GameRepositoryChecks {
 
@@ -87,9 +90,9 @@ abstract class GameRepositoryChecks {
         assertEquals(testSettings, saved.settings)
         val asked = games.does(game.code, shown) { next(phase, asking, shown) }
         assertEquals(asked, games.byCode(game.code))
-        assertNull(games.byCode("99999"))
-        assertNull(games.change("99999", now) { it.lock(true) })
-        assertNull(games.answers("99999", "Ann", RIGHT, shown))
+        assertNull(games.byCode(NO_GAME))
+        assertNull(games.change(NO_GAME, now) { it.lock(true) })
+        assertNull(games.answers(NO_GAME, "Ann", RIGHT, shown))
     }
 
     @Test
@@ -193,7 +196,7 @@ abstract class GameRepositoryChecks {
         moved("a question") { games.toChoices(code) }
         moved("an answer") { games.answers(code, "Ann", RIGHT, now + 4_000) }
         moved("an arrival") { games.seen(code, setOf("id-Ann", HOST_SCREEN), now + 12_000) }
-        assertNull(games.pulse("99999"))
+        assertNull(games.pulse(NO_GAME))
     }
 
     @Test
@@ -241,7 +244,7 @@ abstract class GameRepositoryChecks {
             assertEquals(listOf(3, 1), players.map { it.raced.size })
             lock(true)
         }
-        assertNull(games.races("99999", "Ann", RIGHT, 0))
+        assertNull(games.races(NO_GAME, "Ann", RIGHT, 0))
     }
 
     @Test
