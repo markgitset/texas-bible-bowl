@@ -33,8 +33,8 @@ private const val SEEN_AGAIN_MS = 4_000L
 private const val POLLED_SEEN_MS = 5_000L
 
 /**
- * How long a screen has not counted as connected before whoever was racing on it counts as gone, about fifteen seconds
- * after it was last there.
+ * How long a screen has not counted as connected before whoever was racing on it counts as gone: 10 to 17 seconds after
+ * it was last there, sooner for one that asks than for one that stays connected.
  */
 private const val GONE_MS = 5_000L
 

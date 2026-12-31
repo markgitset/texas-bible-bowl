@@ -7,6 +7,7 @@ import net.markdrew.biblebowl.api.HeadStartSize
 import net.markdrew.biblebowl.api.RACE_TO_WIN
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -440,6 +441,19 @@ class RaceRulesTest {
         assertEquals(listOf("Prompt 1", "Prompt 0"), game.state.mostMissed().map { it.asked.prompt })
     }
 
+    @Test
+    fun aQuestionThatOnlyOnePlayerWasAskedComesLast() {
+        val names = List(8) { "P$it" }
+        val game = raceGame(*names.toTypedArray())
+        fun tries(vararg tries: Pair<Int, Boolean>) = tries.mapIndexed { number, (question, right) ->
+            RaceAnswer(number, question, choice = 0, correct = right, elapsedMs = 900, answeredAt = 0, run = 0, best = 0, next = 0)
+        }
+        game.state = game.state.copy(players = game.state.players.mapIndexed { index, player ->
+            player.copy(raced = if (index == 0) tries(0 to false, 1 to false) else tries(0 to (index >= 4)))
+        })
+        assertEquals(listOf("Prompt 0", "Prompt 1"), game.state.mostMissed().map { it.asked.prompt })
+    }
+
     // --- expected shares --------------------------------------------------------------------------
 
     private fun TestGame.endRace() {
@@ -463,23 +477,54 @@ class RaceRulesTest {
         assertEquals(4, game.state.raceStart(game.player("Ann")))
     }
 
+    /** Misses questions the first time and gets them right after that, until [name] has met [total] in this open game. */
+    private fun TestGame.meet(name: String, total: Int) {
+        while (true) {
+            val now = player(name)
+            val met = now.tally.met + now.raced.map { state.questions[it.question].asked.itemKey }
+            if (met.size == total) return
+            val next = now.raced.lastOrNull()?.next ?: state.firstQuestion(now)
+            race(name, if (state.questions[next].asked.itemKey in met) RIGHT else WRONG)
+        }
+    }
+
     @Test
     fun tenFirstTriesAcrossRacesAreEnough() {
         val game = raceGame(questions = 40, toWin = 20)
         game.join("Ann", share = 80)
-        repeat(2) { race ->
+        for ((total, share) in listOf(5 to 80, 9 to 80, 10 to 75)) {
             game.startRace()
-            game.race("Ann", RIGHT, WRONG, WRONG, WRONG, WRONG) // so the sixth is the first one missed, again
+            game.meet("Ann", total)
             game.endRace()
-            // Nothing after the first race. New questions come first in no particular order, so give the second enough.
-            if (race == 0) {
-                assertEquals(emptyList(), game.state.newShares())
-                game.apply(game.state.raceAgain())
-                assertEquals(80, game.share("Ann"))
-            }
+            game.apply(game.state.raceAgain())
+            assertEquals(share, game.share("Ann"), "after $total")
         }
-        val tried = game.player("Ann").run { tally.met + raced.map { game.state.questions[it.question].asked.itemKey } }.size
-        assertEquals(if (tried >= 10) 75 else null, game.state.newShares().singleOrNull()?.after)
+    }
+
+    @Test
+    fun sittingOutARaceChangesNothing() {
+        val game = raceGame("Ben")
+        game.join("Ann", share = 75)
+        // An earlier race said about 70, and then a question-by-question game moved it up.
+        val tally = RaceTally(met = List(10) { "asked $it" }.toSet(), firstRight = 7, moved = 1)
+        game.state = game.state.copy(players = game.state.players.map { if (it.id == "Ann") it.copy(tally = tally) else it })
+        game.startRace()
+        game.race("Ben", RIGHT)
+        game.endRace()
+        assertEquals(emptyList(), game.state.newShares())
+    }
+
+    @Test
+    fun whatWasAskedInTheOtherKindOfGameIsNoFirstTry() {
+        val game = TestGame("Ann", questions = 12)
+        val questions = game.state.questions
+        game.state = game.state.copy(phase = GamePhase.PODIUM, index = 11, podiumShown = 3)
+        game.apply(game.state.newGame())
+        game.state = game.state.copy(settings = testSettings.copy(mode = GameMode.RACE, toWin = 5), questions = questions, phase = GamePhase.LOBBY)
+        game.startRace()
+        game.race("Ann", RIGHT)
+        val ann = game.player("Ann")
+        assertFalse(game.state.isFirstTry(ann, ann.raced.single()))
     }
 
     @Test
