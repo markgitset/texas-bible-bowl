@@ -51,11 +51,16 @@ class RaceViewsTest {
         assertEquals(4, question.choices.size)
         game.race("Ann", RIGHT)
         assertEquals(PlayerRaceDto(10, run = 1, number = 1, last = RaceAnswerDto(true, question.prompt)), game.phone("Ann").race)
-        val second = assertNotNull(game.phone("Ann").question).prompt
+        val asked = assertNotNull(game.phone("Ann").question)
+        val second = asked.prompt
         game.race("Ann", WRONG)
         game.pass(1_000)
         val missed = assertNotNull(game.phone("Ann").race)
-        assertEquals(RaceAnswerDto(false, second, second.replace("Prompt", "Right")) to 2_000L, missed.last to missed.pauseMs)
+        assertEquals(second.replace("Prompt", "Right") to 2_000L, missed.last?.answer to missed.pauseMs)
+        val miss = assertNotNull(missed.last?.miss)
+        assertEquals(asked.choices, miss.choices, "in the places they were tapped in")
+        assertEquals(missed.last?.answer, asked.choices[miss.correctChoice])
+        assertEquals(game.player("Ann").raced.last().choice, miss.chosen)
         assertEquals(0 to 2, missed.run to missed.number)
         assertEquals(0, game.phone("Ben").race?.number)
     }
