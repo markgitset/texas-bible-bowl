@@ -13,6 +13,7 @@ import net.markdrew.biblebowl.api.PlayerResultDto
 import net.markdrew.biblebowl.api.PlayerViewDto
 import net.markdrew.biblebowl.api.PracticeQuestionDto
 import net.markdrew.biblebowl.api.RaceAnswerDto
+import net.markdrew.biblebowl.api.RaceMissDto
 import net.markdrew.biblebowl.api.RaceTrackDto
 import net.markdrew.biblebowl.api.StandingDto
 
@@ -158,7 +159,8 @@ private fun GameState.raceView(player: GamePlayer, now: Long): PlayerRaceDto {
         number = last?.let { it.number + 1 } ?: 0,
         last = last?.let { answer ->
             val asked = questions[answer.question].asked
-            RaceAnswerDto(answer.correct, asked.prompt, asked.answer.takeIf { !answer.correct })
+            if (answer.correct) RaceAnswerDto(true, asked.prompt)
+            else RaceAnswerDto(false, asked.prompt, asked.answer, RaceMissDto(asked.choices, chosen = answer.choice, correctChoice = asked.rightChoice))
         },
         pauseMs = racePauseMs(player, now),
         place = racePlace(player),

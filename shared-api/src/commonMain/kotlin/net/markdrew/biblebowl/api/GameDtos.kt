@@ -274,9 +274,13 @@ data class PlayerRaceDto(
     val isWaiting: Boolean = false,
 )
 
-/** The question before. The right answer is there only after a miss. */
+/** The question before. [answer] and [miss] are there only after a miss. */
 @Serializable
-data class RaceAnswerDto(val right: Boolean, val prompt: String, val answer: String? = null)
+data class RaceAnswerDto(val right: Boolean, val prompt: String, val answer: String? = null, val miss: RaceMissDto? = null)
+
+/** What to show of a question that a player missed: its choices, and by index theirs and the right one. */
+@Serializable
+data class RaceMissDto(val choices: List<String>, val chosen: Int, val correctChoice: Int)
 
 /** What the Host page starts from. */
 @Serializable

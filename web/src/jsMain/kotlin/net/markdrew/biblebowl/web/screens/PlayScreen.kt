@@ -478,6 +478,24 @@ object PlayScreen {
         }
 
         /** The question again with its choices where they were, so that the right one is found by looking, not by reading. */
+        private fun answered(prompt: String, choices: List<String>, correctChoice: Int, chosen: Int?) {
+            scene.child("div", "tbb-play-prompt tbb-play-asked", prompt)
+            scene.child("ol", "tbb-play-choices tbb-play-answered") {
+                choices.forEachIndexed { index, choice ->
+                    val isRight = index == correctChoice
+                    val isTheirs = index == chosen
+                    child("li", "tbb-play-choice ${choiceAnswered(index, isRight)}") {
+                        choiceMark(index)
+                        child("span", "tbb-choice-text", choice) {
+                            val note = listOfNotNull("the right answer".takeIf { isRight }, "your answer".takeIf { isTheirs })
+                            if (note.isNotEmpty()) child("span", "visually-hidden", " (${note.joinToString(", ")})")
+                        }
+                        if (isRight || isTheirs) verdict(isRight)
+                    }
+                }
+            }
+        }
+
         private fun result(view: PlayerViewDto, question: GameQuestionDto?, result: PlayerResultDto) {
             val right = result.right
             val title = when (right) {
@@ -495,23 +513,7 @@ object PlayScreen {
                 if (right != true) child("p", "fs-5 fw-semibold mb-0", "The answer is ${choiceLetter(result.correctChoice)}")
                 child("p", "mb-0", standing)
             }
-            if (question != null) {
-                scene.child("div", "tbb-play-prompt tbb-play-asked", question.prompt)
-                scene.child("ol", "tbb-play-choices tbb-play-answered") {
-                    question.choices.forEachIndexed { index, choice ->
-                        val isRight = index == result.correctChoice
-                        val isTheirs = index == view.chosen
-                        child("li", "tbb-play-choice ${choiceAnswered(index, isRight)}") {
-                            choiceMark(index)
-                            child("span", "tbb-choice-text", choice) {
-                                val note = listOfNotNull("the right answer".takeIf { isRight }, "your answer".takeIf { isTheirs })
-                                if (note.isNotEmpty()) child("span", "visually-hidden", " (${note.joinToString(", ")})")
-                            }
-                            if (isRight || isTheirs) verdict(isRight)
-                        }
-                    }
-                }
-            }
+            if (question != null) answered(question.prompt, question.choices, result.correctChoice, view.chosen)
             spoken.textContent = "${title.removePrefix("✗ ")}. " + (if (right == true) "" else "The answer is ${choiceLetter(result.correctChoice)}, ${result.answer}. ") + standing
         }
 
@@ -568,22 +570,24 @@ object PlayScreen {
         private fun HTMLElement.track(race: PlayerRaceDto) = StreakTrack(this, race.toWin).set(race.run, shown?.headStart ?: 0)
 
         private fun missed(race: PlayerRaceDto, last: RaceAnswerDto, then: () -> Unit) {
+            window.scrollTo(0.0, 0.0) // they may have scrolled down to a choice
             scene.track(race)
-            scene.child("div", "tbb-play-result tbb-play-wrong") {
-                child("h1", "h2", "✗ Back to ${race.run}")
-                child("p", "mb-1", last.prompt)
-                child("p", "fs-5 mb-0") {
-                    append("The answer is ")
-                    child("strong", text = last.answer.orEmpty())
-                }
+            // The letter alone, unless the server is still on a version that doesn't send the choices.
+            val miss = last.miss
+            val letter = miss?.let { choiceLetter(it.correctChoice) }
+            scene.child("div", "tbb-play-result tbb-play-verdict tbb-play-wrong") {
+                child("h1", "h3", "✗ Back to ${race.run}")
+                child("p", "fs-5 fw-semibold mb-0", "The answer is ${letter ?: last.answer.orEmpty()}")
             }
-            spoken.textContent = "Back to ${race.run}. The answer is ${last.answer.orEmpty()}."
+            if (miss != null) answered(last.prompt, miss.choices, miss.correctChoice, miss.chosen)
+            spoken.textContent = "Back to ${race.run}. The answer is ${listOfNotNull(letter, last.answer).joinToString(", ")}."
             val key = sceneKey
             window.setTimeout({ if (scene.isOnPage && sceneKey == key) then() }, race.pauseMs.toInt())
         }
 
         /** Shows the player's own question. [after] is the one before, when it was right. */
         private fun asking(view: PlayerViewDto, race: PlayerRaceDto, question: GameQuestionDto, after: RaceAnswerDto?) {
+            window.scrollTo(0.0, 0.0)
             scene.track(race)
             scene.child("div", "tbb-play-check", if (after == null) "" else "✓ Right!")
             scene.child("div", "small text-muted", question.kind.askLine)

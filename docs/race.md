@@ -42,8 +42,9 @@ players it is one-on-one.
 - **New questions come in the same order for everyone,** with the kinds mixed, so that nobody draws the harder ones. It is
   a new order each race. Players drift apart once one goes faster or gets a missed question back. Until then a neighbor's
   screen can help. Mark chose the even race over that.
-- **After a miss,** the phone shows the right answer for three seconds, then goes on. The server holds the pause, so
-  reloading the page doesn't skip it.
+- **After a miss,** the phone shows the choices where they were for three seconds, with a check on the right one and a
+  cross on the player's, as in the live game. Then it goes on. The server holds the pause, so reloading the page doesn't
+  skip it.
 - **The missed question comes back after four others,** and again if it is missed again. With few questions it may
   come sooner, but never twice running.† Otherwise nobody sees a question again until they have been through all of
   them.
