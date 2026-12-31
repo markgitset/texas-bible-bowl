@@ -46,6 +46,8 @@ private fun GameState.remainingMs(now: Long): Long? = when (phase) {
     GamePhase.ANSWERING -> phaseStartedAt + limitMs - now // without the extra time for late arrivals
     GamePhase.READING, GamePhase.ANSWER -> phaseEndsAt?.minus(now)
     GamePhase.SETUP, GamePhase.LOBBY, GamePhase.INTERRUPTED, GamePhase.PODIUM -> null
+    GamePhase.COUNTDOWN -> phaseEndsAt?.minus(now)
+    GamePhase.RACING -> phaseEndsAt?.minus(LATE_ARRIVALS_MS)?.minus(now) // null until the last minute
 }?.coerceAtLeast(0)
 
 private val GameState.number: Int get() = if (phase == GamePhase.SETUP || phase == GamePhase.LOBBY) 0 else index + 1

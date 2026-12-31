@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.server
 
+import net.markdrew.biblebowl.api.GameMode
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.api.HeadStartSize
 import net.markdrew.biblebowl.server.data.GameRepository
@@ -16,6 +17,8 @@ import net.markdrew.biblebowl.server.game.join
 import net.markdrew.biblebowl.server.game.lock
 import net.markdrew.biblebowl.server.game.newGame
 import net.markdrew.biblebowl.server.game.next
+import net.markdrew.biblebowl.server.game.raceAgain
+import net.markdrew.biblebowl.server.game.raceAnswer
 import net.markdrew.biblebowl.server.game.remove
 import net.markdrew.biblebowl.server.game.setHeadStart
 import net.markdrew.biblebowl.server.game.testQuestion
@@ -203,6 +206,82 @@ abstract class GameRepositoryChecks {
         games.seen(code, setOf("id-Ann", HOST_SCREEN), now + 9_000)
         assertEquals(setOf("id-Ann"), seenAfter(now + 11_999), "an older sighting takes nothing away")
         assertEquals(setOf("id-Ann", HOST_SCREEN), seenAfter(now))
+    }
+
+    // --- races ---------------------------------------------------------------------------
+
+    /** A race under way. */
+    protected fun Store.newRace(games: GameRepository, vararg players: String): String {
+        val race = newGame(*players).copy(
+            settings = testSettings.copy(mode = GameMode.RACE, toWin = 5), questions = List(8) { testQuestion(it) },
+        )
+        val code = assertNotNull(games.create(race, now)).code
+        games.does(code) { next(phase, asking, now) }
+        assertEquals(GamePhase.RACING, games.does(code) { GameResult.Ok(tick(now + 3_000, emptySet(), true)) }.phase)
+        return code
+    }
+
+    protected fun GameRepository.races(code: String, name: String, choice: Int, number: Int, at: Long = now + 10_000 + number * 1_000) =
+        raceAnswer(code, "key-$name") { it.raceAnswer("id-$name", asking = 1, number, choice, elapsedMs = 700, now = at) }
+
+    private fun GameRepository.latest(code: String, name: String) =
+        assertNotNull(byCode(code)).players.single { it.name == name }.raced.lastOrNull()
+
+    @Test
+    fun aRaceComesBackAsItWasLeft() = check { games ->
+        val code = newRace(games, "Ann", "Ben")
+        for (number in 0..2) assertNotNull(assertNotNull(games.races(code, "Ann", RIGHT, number)).kept)
+        assertNotNull(games.races(code, "Ben", WRONG, 0))
+        val ann = assertNotNull(games.latest(code, "Ann"))
+        assertEquals(listOf(3, 3), listOf(ann.run, ann.best))
+        assertEquals(now + 12_000 to 700L, ann.answeredAt to ann.elapsedMs)
+        assertEquals(0 to false, games.latest(code, "Ben")?.let { it.run to it.correct })
+        // Whatever changes the game sees every answer.
+        games.does(code) {
+            assertEquals(listOf(3, 1), players.map { it.raced.size })
+            lock(true)
+        }
+        assertNull(games.races("99999", "Ann", RIGHT, 0))
+    }
+
+    @Test
+    fun aRaceAnswerSentTwiceIsKeptOnce() = check { games ->
+        val code = newRace(games, "Ann")
+        assertEquals(true, games.races(code, "Ann", RIGHT, 0)?.kept?.correct)
+        val again = assertNotNull(games.races(code, "Ann", WRONG, 0))
+        assertNull(again.kept)
+        assertEquals(1, assertIs<GameResult.Ok>(again.result).state.players.single().raced.single().run)
+        val early = assertNotNull(games.races(code, "Ann", RIGHT, 5))
+        assertNull(early.kept)
+        assertIs<GameResult.Refused>(early.result)
+        assertEquals(1, games.pulse(code)?.answers)
+    }
+
+    @Test
+    fun theNextRaceStartsWithNoAnswers() = check { games ->
+        val code = newRace(games, "Ann", "Ben")
+        for (number in 0..4) games.races(code, "Ann", RIGHT, number)
+        games.races(code, "Ben", WRONG, 0)
+        games.does(code) { remove("id-Ben") }
+        assertEquals(5, games.pulse(code)?.answers)
+        val over = games.does(code) { GameResult.Ok(tick(now + 11_000, emptySet(), true)) }
+        assertEquals(GamePhase.PODIUM, over.phase)
+        assertEquals(over, games.byCode(code), "with every answer, once it is over")
+        games.does(code) { raceAgain() }
+        assertEquals(0, games.pulse(code)?.answers)
+        assertEquals(5, assertNotNull(games.byCode(code)).players.single().tally.met.size)
+        games.does(code) { next(phase, asking, now) }
+        assertNull(games.latest(code, "Ann"))
+    }
+
+    @Test
+    fun eachKindOfGameKeepsItsOwnSettings() = check { games ->
+        val host = user("host@tbb.org")
+        val race = testSettings.copy(mode = GameMode.RACE, toWin = 7)
+        val memory = HostMemory("acts").afterSetting(race)
+        games.remember(host, memory)
+        assertEquals(memory, games.host(host))
+        assertEquals(HostMemory("acts", testSettings, emptyList(), race, GameMode.QUESTIONS), memory.afterSetting(testSettings))
     }
 
     @Test

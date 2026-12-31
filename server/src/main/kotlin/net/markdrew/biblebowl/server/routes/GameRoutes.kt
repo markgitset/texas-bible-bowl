@@ -67,12 +67,14 @@ import net.markdrew.biblebowl.server.game.chooseGame
 import net.markdrew.biblebowl.server.game.hold
 import net.markdrew.biblebowl.server.game.hostView
 import net.markdrew.biblebowl.server.game.join
+import net.markdrew.biblebowl.server.game.lastMinute
 import net.markdrew.biblebowl.server.game.lock
 import net.markdrew.biblebowl.server.game.newGame
 import net.markdrew.biblebowl.server.game.next
 import net.markdrew.biblebowl.server.game.openLobby
 import net.markdrew.biblebowl.server.game.playerView
 import net.markdrew.biblebowl.server.game.problem
+import net.markdrew.biblebowl.server.game.raceAgain
 import net.markdrew.biblebowl.server.game.remove
 import net.markdrew.biblebowl.server.game.rename
 import net.markdrew.biblebowl.server.game.replay
@@ -172,7 +174,7 @@ fun Route.gameRoutes(
     }
 
     fun rememberSettings(user: UserRecord, set: StudySet, settings: GameSettingsDto) =
-        games.remember(user.id, memory(user, set)?.copy(settings = settings) ?: HostMemory(set.simpleName, settings))
+        games.remember(user.id, (memory(user, set) ?: HostMemory(set.simpleName)).afterSetting(settings))
 
     /** Applies [rule] if the game is [user]'s. */
     suspend fun ApplicationCall.changeAs(user: UserRecord, rule: (GameState) -> GameResult): GameResult =
@@ -192,7 +194,8 @@ fun Route.gameRoutes(
             if (open == null && host() == null) return@get
             val set = seasons.currentStudySet()
             val catalog = catalog(set) ?: return@get
-            call.respond(HostHomeDto(open, memory(user, set)?.settings, catalog.lastVerses.map { it.toDto() }))
+            val memory = memory(user, set) ?: HostMemory(set.simpleName)
+            call.respond(HostHomeDto(open, memory.settings, catalog.lastVerses.map { it.toDto() }, memory.race, memory.lastMode))
         }
 
         post("/games") {
@@ -254,6 +257,8 @@ fun Route.gameRoutes(
                         is HostCommand.Remove -> game.remove(command.id)
                         is HostCommand.HeadStart -> game.setHeadStart(command.id, command.size)
                         HostCommand.Replay -> game.replay(now)
+                        HostCommand.RaceAgain -> game.raceAgain()
+                        is HostCommand.LastMinute -> game.lastMinute(command.asking, now)
                         HostCommand.NewGame -> game.newGame()
                     }
                 },

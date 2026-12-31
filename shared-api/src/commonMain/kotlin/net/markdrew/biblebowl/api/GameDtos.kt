@@ -33,6 +33,15 @@ val PracticeKind.usualScope: GameScope
 @Serializable
 data class GameKindDto(val kind: PracticeKind, val on: Boolean, val reading: ReadingDto, val scope: GameScope = kind.usualScope)
 
+/** The two kinds of live game. */
+@Serializable
+enum class GameMode {
+    /** Everyone answers the same question together. */
+    QUESTIONS,
+    /** Everyone goes at their own pace, to a number right in a row. */
+    RACE,
+}
+
 /** How a host wants a live game. [reading] is this week's. */
 @Serializable
 data class GameSettingsDto(
@@ -46,6 +55,10 @@ data class GameSettingsDto(
     val headStarts: Boolean = true,
     /** Moves on from each answer by itself. */
     val auto: Boolean = false,
+    /** A race uses only the reading, the kinds, head starts and [toWin]. */
+    val mode: GameMode = GameMode.QUESTIONS,
+    /** How many right in a row win a race; one of [RACE_TO_WIN]. */
+    val toWin: Int = 10,
 )
 
 /** A head start the host gives by hand. */
@@ -56,6 +69,15 @@ enum class HeadStartSize { NONE, SMALL, MEDIUM, LARGE }
 val GAME_SECONDS: List<Int> = listOf(10, 20, 30, 60)
 
 const val MAX_GAME_QUESTIONS = 50
+
+/** How many right in a row a race may be to. */
+val RACE_TO_WIN: IntRange = 5..20
+
+/** How long the others have once someone wins a race. */
+const val RACE_LAST_MINUTE_MS = 60_000L
+
+/** How long the right answer shows after a miss in a race. */
+const val RACE_MISS_MS = 3_000L
 
 /** Where a live game is. */
 @Serializable
@@ -71,6 +93,10 @@ enum class GamePhase {
     /** No server was running the question when it should have ended. The host asks it again. */
     INTERRUPTED,
     PODIUM,
+    /** The 3-2-1 before a race. */
+    COUNTDOWN,
+    /** A race, through its last minute. */
+    RACING,
 }
 
 /** The question on screen. [choices] is empty until they may be seen. */
@@ -92,11 +118,34 @@ data class StandingDto(val place: Int, val name: String, val score: Int)
 
 /** Everyone who shares one [place]. */
 @Serializable
-data class PodiumPlaceDto(val place: Int, val names: List<String>, val score: Int)
+data class PodiumPlaceDto(
+    val place: Int,
+    val names: List<String>,
+    /** In a race, the longest streak. */
+    val score: Int,
+    /** How long they took to win or finish a race; null when they didn't, and in the other kind of game. */
+    val timeMs: Long? = null,
+)
 
-/** Prizes that ignore head starts. Everyone who ties is named; empty when nobody earned one. */
+/** Prizes that ignore head starts. Everyone who ties is named; empty when nobody earned one. A race has no [longestRun]. */
 @Serializable
-data class GameAwardsDto(val mostRight: List<String>, val right: Int, val longestRun: List<String>, val run: Int)
+data class GameAwardsDto(
+    val mostRight: List<String>,
+    val right: Int,
+    val longestRun: List<String> = emptyList(),
+    val run: Int = 0,
+    /** Who later got right the most questions that they had missed, in a race. How many isn't said. */
+    val comeback: List<String> = emptyList(),
+)
+
+/** Someone's track in a race. */
+@Serializable
+data class RaceTrackDto(
+    /** Right in a row, head start included. */
+    val run: Int,
+    /** Once they have finished. */
+    val place: Int? = null,
+)
 
 /** A player or team as the host sees them. Scores are only in [HostViewDto.top] and the podium. */
 @Serializable
@@ -114,6 +163,8 @@ data class HostPlayerDto(
     val headStart: Int,
     /** The host's own choice of head start; null for the one worked out. */
     val size: HeadStartSize?,
+    /** Null outside a race, and for someone waiting for the next one. */
+    val track: RaceTrackDto? = null,
 )
 
 /** A question before the game, for the host to look over. */
@@ -156,6 +207,8 @@ data class HostViewDto(
     val awards: GameAwardsDto? = null,
     /** Someone missed something, so there is something to replay. */
     val canReplay: Boolean = false,
+    /** The questions most missed in a race, with the last of its podium. */
+    val mostMissed: List<GamePreviewDto> = emptyList(),
 )
 
 /** How the player did on the question that just ended. [right] is null when they didn't answer. */
@@ -191,9 +244,32 @@ data class PlayerViewDto(
     /** Null while the standings are hidden. */
     val place: Int? = null,
     val ahead: AheadDto? = null,
-    /** Once first place has been shown on the big screen. */
+    /** Once first place has been shown on the big screen. In a race, null then for someone who got nothing right. */
     val finish: PlayerFinishDto? = null,
+    /** From the start of a race until its podium. */
+    val race: PlayerRaceDto? = null,
 )
+
+/** How a race is going for one player. */
+@Serializable
+data class PlayerRaceDto(
+    val toWin: Int,
+    val run: Int,
+    /** Which of their own questions this is, from 0. Sent back with the answer; a view with a lower one is out of date. */
+    val number: Int,
+    /** How the question before went; null at the first. */
+    val last: RaceAnswerDto? = null,
+    /** How long until the question on screen may be answered, after a miss. */
+    val pauseMs: Long = 0,
+    /** Once they have finished: their place so far. */
+    val place: Int? = null,
+    /** They came during the last minute, and are in the next race. */
+    val isWaiting: Boolean = false,
+)
+
+/** The question before. The right answer is there only after a miss. */
+@Serializable
+data class RaceAnswerDto(val right: Boolean, val prompt: String, val answer: String? = null)
 
 /** What the Host page starts from. */
 @Serializable
@@ -204,6 +280,10 @@ data class HostHomeDto(
     val settings: GameSettingsDto?,
     /** Every chapter there is to choose from, by its last verse. */
     val chapters: List<VerseDto>,
+    /** The same for a race, which is remembered apart. */
+    val race: GameSettingsDto? = null,
+    /** Which of the two they hosted last, whose reading is the latest. */
+    val lastMode: GameMode = GameMode.QUESTIONS,
 )
 
 /** Something the host does while running a game. */
@@ -222,6 +302,10 @@ sealed interface HostCommand {
     /** A null [size] goes back to the head start worked out for them. */
     @Serializable @SerialName("headStart") data class HeadStart(val id: String, val size: HeadStartSize?) : HostCommand
     @Serializable @SerialName("replay") data object Replay : HostCommand
+    /** Back to the lobby after a race, with the same players and questions. */
+    @Serializable @SerialName("raceAgain") data object RaceAgain : HostCommand
+    /** Starts the race's last minute, though nobody has won. [asking] as in [Next]. */
+    @Serializable @SerialName("lastMinute") data class LastMinute(val asking: Int) : HostCommand
     @Serializable @SerialName("newGame") data object NewGame : HostCommand
 }
 
@@ -249,6 +333,10 @@ data class JoinRequest(val key: String, val name: String, val isTeam: Boolean = 
 
 @Serializable
 data class GameAnswerRequest(val asking: Int, val choice: Int, val elapsedMs: Long)
+
+/** An answer in a race, to the player's own question [number]. The reply is what they see next. */
+@Serializable
+data class RaceAnswerRequest(val asking: Int, val number: Int, val choice: Int, val elapsedMs: Long)
 
 /** The header a player's device sends its key in. */
 const val PLAYER_KEY_HEADER = "X-Player-Key"
