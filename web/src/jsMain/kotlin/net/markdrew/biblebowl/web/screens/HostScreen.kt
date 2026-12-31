@@ -45,7 +45,7 @@ private const val ABOUT_HEAD_STARTS =
         "It comes from their past games, or their division if they're new. Guests get none unless you tap their name in the lobby."
 
 private const val ABOUT_RACE =
-    "Everyone goes at their own pace, each with their own order of questions. The first to get enough right in a row wins, and " +
+    "Everyone goes at their own pace, through the same questions in the same order. A missed one comes back later. The first to get enough right in a row wins, and " +
         "then everyone else has one more minute. A miss sends a player back to the start."
 
 private const val ABOUT_RACE_HEAD_STARTS =

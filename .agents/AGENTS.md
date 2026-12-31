@@ -376,8 +376,8 @@ This renders the real pipeline without hitting Crossway.
   ordinary requests; sockets only send views, and a device that can't keep one open asks for the same view each second.
   The right answer never goes to a player before the question ends, and names are never logged. A tap or an answer says
   which `asking` it was for, so a late one can't count for something else.
-  **Races** (`docs/race.md`; `RaceRules.kt`, V11 `race_answers`) are the same `GameState` with `settings.mode == RACE`. Each
-  player has their own order, worked out again from their id, `asking` and answers (`RaceDeck`). An answer's row says
+  **Races** (`docs/race.md`; `RaceRules.kt`, V11 `race_answers`) are the same `GameState` with `settings.mode == RACE`. New
+  questions come in one order for everyone, worked out again from the code, `asking` and a player's own answers (`RaceDeck`). An answer's row says
   where it left them (`run`, `best`, `next`), so while a race is on `byCode` reads only each player's latest; `change` and
   the podium read them all. The reply to an answer is the next view, and big screens catch up twice a second.
   A phone gets views from both the reply and its live connection, so it drops any that `isOlderThan` the one it shows.

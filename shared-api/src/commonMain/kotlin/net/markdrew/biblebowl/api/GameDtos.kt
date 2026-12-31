@@ -128,6 +128,8 @@ data class PodiumPlaceDto(
     val score: Int,
     /** How long they took to win or finish a race; null when they didn't, and in the other kind of game. */
     val timeMs: Long? = null,
+    /** In a race, the percent of their answers that were right, for each of [names]. */
+    val percents: List<Int> = emptyList(),
 )
 
 /** Prizes that ignore head starts. Everyone who ties is named; empty when nobody earned one. A race has no [longestRun]. */

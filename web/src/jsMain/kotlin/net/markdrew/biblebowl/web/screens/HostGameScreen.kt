@@ -35,6 +35,7 @@ import net.markdrew.biblebowl.web.ui.ScreenKeys
 import net.markdrew.biblebowl.web.ui.StreakTrack
 import net.markdrew.biblebowl.web.ui.askLine
 import net.markdrew.biblebowl.web.ui.chip
+import net.markdrew.biblebowl.web.ui.choiceAnswered
 import net.markdrew.biblebowl.web.ui.choiceColor
 import net.markdrew.biblebowl.web.ui.choiceMark
 import net.markdrew.biblebowl.web.ui.fitText
@@ -43,6 +44,7 @@ import net.markdrew.biblebowl.web.ui.namesLine
 import net.markdrew.biblebowl.web.ui.nowMs
 import net.markdrew.biblebowl.web.ui.openDialog
 import net.markdrew.biblebowl.web.ui.ordinal
+import net.markdrew.biblebowl.web.ui.verdict
 import net.markdrew.biblebowl.web.ui.points
 import net.markdrew.biblebowl.web.ui.showQrCode
 import net.markdrew.biblebowl.web.ui.wakingSpinner
@@ -299,10 +301,15 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                 }
             }
         }
-        val answered = scene.child("div", "tbb-answered")
-        refresh = { view ->
-            view.remainingMs?.let { clock?.set(it) }
-            answered.textContent = if (!hasChoices) "Get ready" else "${view.players.count { it.answered }} of ${view.players.size} answered"
+        if (hasChoices) {
+            val answered = scene.child("div", "tbb-answered")
+            refresh = { view ->
+                view.remainingMs?.let { clock?.set(it) }
+                answered.textContent = "${view.players.count { it.answered }} of ${view.players.size} answered"
+            }
+        } else {
+            val choicesIn = NextIn(scene, "Choices", "tbb-choices-in")
+            refresh = { view -> choicesIn.set(view.remainingMs) }
         }
         // The choices keep their room; the question takes what is left.
         fit = {
@@ -327,14 +334,14 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                     question.choices.forEachIndexed { index, choice ->
                         val isRight = index == answer.correctChoice
                         val count = answer.counts.getOrElse(index) { 0 }
-                        child("li", "tbb-result ${choiceColor(index)}" + if (isRight) " tbb-result-right" else " tbb-result-wrong") {
+                        child("li", "tbb-result ${choiceAnswered(index, isRight)}") {
                             child("span", "tbb-result-bar") { style.width = "${100 * count / most}%" }
                             choiceMark(index)
                             child("span", "tbb-choice-text", choice) {
                                 if (isRight) child("span", "visually-hidden", " (the right answer)")
                             }
-                            child("span", "tbb-result-check", if (isRight) "✓" else "✗") { setAttribute("aria-hidden", "true") }
                             child("span", "tbb-result-count", "$count")
+                            child("span", "tbb-result-verdict") { if (isRight) verdict(isRight = true) }
                         }
                     }
                 }
@@ -522,12 +529,22 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                     if (there != null) {
                         child("div", "tbb-podium-names") {
                             val shown = if (there.names.size <= 4) there.names else there.names.take(3) + "and ${there.names.size - 3} others"
-                            shown.forEach { child("div", "tbb-name-text", it) }
+                            // Whoever shares a place has their own percent beside their name.
+                            val percents = if (there.names.size == 1) emptyList() else if (there.names.size <= 4) there.percents else there.percents.take(3)
+                            shown.forEachIndexed { index, name ->
+                                val percent = percents.getOrNull(index)
+                                if (percent == null) child("div", "tbb-name-text", name) else child("div", "tbb-podium-shared") {
+                                    child("span", "tbb-name-text", name)
+                                    child("span", text = "$percent%")
+                                }
+                            }
                         }
                         child("div", "tbb-podium-score", when (val time = there.timeMs) {
                             null -> if (isRace) "${there.score} in a row" else points(there.score)
                             else -> "${view.settings.toWin} in a row in ${raceTime(time)}"
-                        })
+                        }) {
+                            there.percents.singleOrNull()?.let { child("div", text = "$it% right") }
+                        }
                     }
                     child("div", "tbb-podium-step", if (there == null) "" else ordinal(place))
                 }

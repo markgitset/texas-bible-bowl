@@ -19,6 +19,16 @@ fun choiceLetter(index: Int): String = "${'A' + index}"
 /** The class that gives a choice its color. */
 fun choiceColor(index: Int): String = "tbb-choice-$index"
 
+/** How a choice looks once the answer is out: the right one keeps its color, and the others fade. */
+fun choiceAnswered(index: Int, isRight: Boolean): String = choiceColor(index) + if (isRight) "" else " tbb-choice-faded"
+
+/** A big check on the right choice, or a cross on the one someone chose instead. */
+fun Element.verdict(isRight: Boolean): HTMLElement = child("span", "tbb-verdict " + if (isRight) "tbb-verdict-right" else "tbb-verdict-wrong") {
+    innerHTML = """<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" d="${
+        if (isRight) "M5 13l4.6 4.8L19 7" else "M6.5 6.5l11 11M17.5 6.5l-11 11"
+    }"/></svg>"""
+}
+
 /** The letter and shape of one choice. */
 fun Element.choiceMark(index: Int): HTMLElement = child("span", "tbb-choice-mark") {
     // Fixed drawings from this file, never anyone's text.

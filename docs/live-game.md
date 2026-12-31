@@ -92,7 +92,8 @@ connections.
 
 ## 5. A question, step by step
 
-1. **The question alone** shows for a few seconds, longer for long ones, so slower readers aren't behind.†
+1. **The question alone** shows for a few seconds, longer for long ones, so slower readers aren't behind.† A small
+   line on every screen counts down to the choices.
 2. **The choices appear and the clock starts:** 20 seconds unless the host picks 10, 30 or 60.† Each choice has a
    letter, a shape and a color, so nobody has to tell colors apart. The first tap is final.
 3. **It ends** when everyone connected has answered or time runs out.
@@ -113,7 +114,9 @@ connections.
 ```
 
 - **Wrong answers appear as counts only.** Nobody's miss is named on the big screen.
-- **Right is green with a check, wrong is red with a cross,** on the phones and the big screen.
+- **The right choice keeps its color and gets a big green check, and the others fade,** on the phones and the big screen.
+  The choices keep their places. On a phone, a wrong pick gets a big red cross. Mark's kids asked for this after missing
+  the right answer when it was only written out.
 - **Each phone privately shows** whether its player was right, the right answer, their score and place, and how far
   behind the next player they are.
 - **The host taps Next by default,** so there is always time to discuss. Auto can be switched on or off during the game:

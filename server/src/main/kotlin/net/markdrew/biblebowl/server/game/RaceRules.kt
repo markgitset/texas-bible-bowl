@@ -111,9 +111,12 @@ class RaceDeck(private val count: Int, seed: Long) {
     private fun putCurrentBack(after: Int) = coming.add(after.coerceAtMost(coming.size), current)
 }
 
-/** [player]'s questions up to now, which needs all their answers. */
+/**
+ * [player]'s questions up to now, which needs all their answers. The order is the race's, not the player's, so that nobody
+ * draws the harder questions. Only their own misses, coming back, set them apart.
+ */
 fun GameState.deck(player: GamePlayer): RaceDeck =
-    RaceDeck(questions.size, seed = player.id.hashCode() * 31L + asking).also { deck -> player.raced.forEach { deck.answer(it.correct) } }
+    RaceDeck(questions.size, seed = code.hashCode() * 31L + asking).also { deck -> player.raced.forEach { deck.answer(it.correct) } }
 
 fun GameState.firstQuestion(player: GamePlayer): Int = deck(player.copy(raced = emptyList())).current
 
@@ -148,7 +151,7 @@ fun GameState.raceAnswer(playerId: String, asking: Int, number: Int, choice: Int
         racePauseMs(player, now) > 0 -> Refused("too_early", "The next question isn't out yet")
         else -> {
             val deck = deck(player)
-            val question = deck.current
+            val question = last?.next ?: deck.current // what their screen showed, whatever the order is now
             val asked = questions[question].asked
             if (choice !in asked.choices.indices) return noSuchChoice()
             val correct = choice == asked.correctChoice

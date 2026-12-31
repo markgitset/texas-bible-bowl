@@ -36,12 +36,14 @@ import net.markdrew.biblebowl.web.ui.StreakTrack
 import net.markdrew.biblebowl.web.ui.afterAnswer
 import net.markdrew.biblebowl.web.ui.askLine
 import net.markdrew.biblebowl.web.ui.chipRow
+import net.markdrew.biblebowl.web.ui.choiceAnswered
 import net.markdrew.biblebowl.web.ui.choiceColor
 import net.markdrew.biblebowl.web.ui.choiceLetter
 import net.markdrew.biblebowl.web.ui.choiceMark
 import net.markdrew.biblebowl.web.ui.keepingFocus
 import net.markdrew.biblebowl.web.ui.nowMs
 import net.markdrew.biblebowl.web.ui.ordinal
+import net.markdrew.biblebowl.web.ui.verdict
 import net.markdrew.biblebowl.web.ui.points
 import net.markdrew.biblebowl.web.ui.wakingSpinner
 import org.w3c.dom.HTMLButtonElement
@@ -388,8 +390,9 @@ object PlayScreen {
                 GamePhase.READING -> if (question != null) reading(view, question)
                 GamePhase.ANSWERING -> if (question != null) answering(view, question)
                 GamePhase.ANSWER -> {
-                    view.result?.let { result(view, it) } ?: message("You're in, ${view.name}", if (view.number == view.total) "Here come the winners." else "The next question is coming.")
-                    val next = NextIn(scene, afterAnswer(view.number, view.total), "text-center fs-3 mt-3")
+                    window.scrollTo(0.0, 0.0) // they may have scrolled down to a choice
+                    val next = NextIn(scene, afterAnswer(view.number, view.total), "text-center fs-5 mb-2")
+                    view.result?.let { result(view, question, it) } ?: message("You're in, ${view.name}", if (view.number == view.total) "Here come the winners." else "The next question is coming.")
                     refresh = { next.set(it.remainingMs) }
                 }
                 GamePhase.INTERRUPTED -> message("Hold on", "That question was interrupted. The host will ask it again.")
@@ -412,7 +415,8 @@ object PlayScreen {
 
         private fun reading(view: PlayerViewDto, question: GameQuestionDto) {
             prompt(view, question)
-            scene.child("p", "text-muted", "The choices are coming.")
+            val choicesIn = NextIn(scene, "Choices", "text-muted")
+            refresh = { choicesIn.set(it.remainingMs) }
             spoken.textContent = "${question.kind.askLine} ${question.prompt}"
         }
 
@@ -473,7 +477,8 @@ object PlayScreen {
             }
         }
 
-        private fun result(view: PlayerViewDto, result: PlayerResultDto) {
+        /** The question again with its choices where they were, so that the right one is found by looking, not by reading. */
+        private fun result(view: PlayerViewDto, question: GameQuestionDto?, result: PlayerResultDto) {
             val right = result.right
             val title = when (right) {
                 true -> "Right! +${points(result.points)}"
@@ -485,16 +490,28 @@ object PlayScreen {
                 null -> "Your place is hidden until the podium."
                 else -> "You're in ${ordinal(place)} place" + if (ahead == null) "." else ", ${points(ahead.points)} behind ${ahead.name}."
             }
-            scene.child("div", "tbb-play-result" + when (right) { true -> " tbb-play-right"; false -> " tbb-play-wrong"; null -> "" }) {
-                child("h1", "h2", title)
-                if (right != true) {
-                    child("p", "mb-0") {
-                        append("The answer is ")
-                        child("strong", text = "${choiceLetter(result.correctChoice)}, ${result.answer}")
+            scene.child("div", "tbb-play-result tbb-play-verdict" + when (right) { true -> " tbb-play-right"; false -> " tbb-play-wrong"; null -> "" }) {
+                child("h1", "h3", title)
+                if (right != true) child("p", "fs-5 fw-semibold mb-0", "The answer is ${choiceLetter(result.correctChoice)}")
+                child("p", "mb-0", standing)
+            }
+            if (question != null) {
+                scene.child("div", "tbb-play-prompt tbb-play-asked", question.prompt)
+                scene.child("ol", "tbb-play-choices tbb-play-answered") {
+                    question.choices.forEachIndexed { index, choice ->
+                        val isRight = index == result.correctChoice
+                        val isTheirs = index == view.chosen
+                        child("li", "tbb-play-choice ${choiceAnswered(index, isRight)}") {
+                            choiceMark(index)
+                            child("span", "tbb-choice-text", choice) {
+                                val note = listOfNotNull("the right answer".takeIf { isRight }, "your answer".takeIf { isTheirs })
+                                if (note.isNotEmpty()) child("span", "visually-hidden", " (${note.joinToString(", ")})")
+                            }
+                            if (isRight || isTheirs) verdict(isRight)
+                        }
                     }
                 }
             }
-            scene.child("p", "text-center fs-5 mt-3", standing)
             spoken.textContent = "${title.removePrefix("✗ ")}. " + (if (right == true) "" else "The answer is ${choiceLetter(result.correctChoice)}, ${result.answer}. ") + standing
         }
 

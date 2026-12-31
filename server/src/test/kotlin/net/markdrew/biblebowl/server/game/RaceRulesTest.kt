@@ -121,7 +121,7 @@ class RaceRulesTest {
     }
 
     @Test
-    fun playersGetTheirOwnOrderAndANewOneEachRace() {
+    fun everyoneGetsTheSameOrderAndANewOneEachRace() {
         val game = raceGame("Ann", "Ben", questions = 100)
         game.startRace()
         fun order(name: String): List<Int> {
@@ -130,12 +130,22 @@ class RaceRulesTest {
         }
         val first = order("Ann")
         assertEquals(first, order("Ann"))
-        assertNotEquals(first, order("Ben"))
+        assertEquals(first, order("Ben"))
         game.win("Ann")
         game.pass(62_000)
         game.apply(game.state.raceAgain())
         game.startRace()
         assertNotEquals(first, order("Ann"))
+    }
+
+    @Test
+    fun aMissOnlyPutsOffWhatIsNewToThatPlayer() {
+        for (seed in 0L..20) {
+            val order = RaceDeck(count = 30, seed).let { deck -> List(30) { deck.current.also { deck.answer(true) } } }
+            val deck = RaceDeck(count = 30, seed)
+            val missing = List(30) { number -> deck.current.also { deck.answer(correct = number % 3 != 0) } }
+            assertEquals(order.take(missing.distinct().size), missing.distinct())
+        }
     }
 
     // --- racing ---------------------------------------------------------------------------
@@ -153,6 +163,18 @@ class RaceRulesTest {
         assertNull(game.state.phaseEndsAt, "a race goes on until someone wins")
         game.pass(3_600_000)
         assertEquals(GamePhase.RACING, game.state.phase)
+    }
+
+    /** A new version could order them differently, and take over in the middle of a race. */
+    @Test
+    fun anAnswerIsToTheQuestionThatWasShown() {
+        val game = raceGame("Ann", questions = 30)
+        game.startRace()
+        game.race("Ann", RIGHT)
+        val shown = (game.player("Ann").raced.single().next + 7) % 30
+        game.state = game.state.copy(players = game.state.players.map { it.copy(raced = it.raced.map { answer -> answer.copy(next = shown) }) })
+        game.race("Ann", RIGHT)
+        assertEquals(shown, game.player("Ann").raced.last().question)
     }
 
     @Test
