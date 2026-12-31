@@ -12,6 +12,7 @@ import net.markdrew.biblebowl.api.PodiumPlaceDto
 import net.markdrew.biblebowl.api.RACE_TO_WIN
 import net.markdrew.biblebowl.server.game.GameResult.Ok
 import net.markdrew.biblebowl.server.game.GameResult.Refused
+import kotlin.math.roundToInt
 
 /*
  * The rules of a live game. Each function takes the game as it is and returns it as it becomes. None reads a clock or
@@ -68,7 +69,11 @@ fun GameState.podium(): List<PodiumPlaceDto> = podiumPlaces().take(podiumShown).
 /** Without anyone the host has removed since. */
 private fun GameState.podiumPlaces(): List<PodiumPlaceDto> = finishes.filter { it.place <= 3 }.groupBy { it.place }
     .map { (place, sharing) ->
-        PodiumPlaceDto(place, sharing.mapNotNull { (id) -> players.find { it.id == id }?.name }, sharing.first().score, sharing.first().timeMs)
+        val there = sharing.mapNotNull { (id) -> players.find { it.id == id } }
+        PodiumPlaceDto(
+            place, there.map { it.name }, sharing.first().score, sharing.first().timeMs,
+            percents = if (isRace) there.map { it.percentRight() } else emptyList(),
+        )
     }
     .sortedByDescending { it.place }
 
@@ -84,6 +89,10 @@ fun GameState.awards(): GameAwardsDto {
 }
 
 val GamePlayer.right: Int get() = answers.values.count { it.correct } + raced.count { it.correct }
+
+/** Of all their answers in a race. 100 only when they missed nothing. */
+private fun GamePlayer.percentRight(): Int =
+    if (raced.isEmpty() || right == raced.size) 100 else (100.0 * right / raced.size).roundToInt().coerceAtMost(99)
 
 private fun GamePlayer.longestRun(): Int {
     var run = 0

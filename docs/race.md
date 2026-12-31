@@ -39,7 +39,9 @@ players it is one-on-one.
 - **Everyone goes at their own pace.** A right answer brings the next question at once, with a brief green check above
   it. The first tap is final, but taps in the first 0.4 seconds of a question are ignored, so a double tap can't end a
   streak.†
-- **Each player gets their own order,** with the kinds mixed, so a neighbor's screen is little help.
+- **New questions come in the same order for everyone,** with the kinds mixed, so that nobody draws the harder ones. It is
+  a new order each race. Players drift apart once one goes faster or gets a missed question back. Until then a neighbor's
+  screen can help. Mark chose the even race over that.
 - **After a miss,** the phone shows the right answer for three seconds, then goes on. The server holds the pause, so
   reloading the page doesn't skip it.
 - **The missed question comes back after four others,** and again if it is missed again. With few questions it may
@@ -181,7 +183,7 @@ right answer in the race gets no place, which only their own phone says.†
 **Afterward**
 
 - **The podium** is the live game's: third, second, then first. Finishers show their time, and anyone else their
-  longest streak.†
+  longest streak.† Each also shows the percent of their answers that were right, repeats included.
 - **Two awards ignore head starts:**† most answered right, and best comeback, for the most questions missed and later
   gotten right. The comeback shows a name but no number, which would say how many they missed.
 - **The most missed questions,** up to five, then get a screen of their own, with their answers and no names.† They

@@ -55,7 +55,7 @@ account, we store while the game is open:
 - your answers, how long they took, and your score.
 
 Everyone in the room can see the names, the top five scores and the winners on the host's screen. In a race, they can also
-see how many each player has right in a row, all the way through. When the game is over all of this is erased, as described under [How long we keep it](#how-long-we-keep-it), and nothing is kept about
+see how many each player has right in a row, all the way through, and at the end what percent the winners got right. When the game is over all of this is erased, as described under [How long we keep it](#how-long-we-keep-it), and nothing is kept about
 players who weren't signed in. For someone who joins with their account, or on a device handed to them for Practice, we
 also store how they answered with their practice, and the share of questions we expect them to get right, which sets
 their head start in the next game. For the host, we store the settings they chose and which questions their last two

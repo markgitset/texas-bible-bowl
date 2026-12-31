@@ -114,6 +114,7 @@ class RaceViewsTest {
         val host = game.host()
         assertEquals(listOf(null, game.state.finishes.first().timeMs), host.podium.map { it.timeMs })
         assertEquals(1, host.podium.first().score)
+        assertEquals(listOf(listOf(50), listOf(100)), host.podium.map { it.percents })
         assertEquals(listOf("Ann"), assertNotNull(host.awards).mostRight)
         assertEquals(emptyList(), host.awards?.longestRun)
         assertTrue(host.mostMissed.isNotEmpty() && host.mostMissed.all { it.answer.startsWith("Right") })
