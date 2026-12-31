@@ -1,11 +1,7 @@
 package net.markdrew.biblebowl.server.game
 
-import io.ktor.server.engine.EmbeddedServer
-import io.ktor.server.engine.embeddedServer
-import io.ktor.server.netty.Netty
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -16,9 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import net.markdrew.biblebowl.api.FeatureAccess
 import net.markdrew.biblebowl.api.GameAnswerRequest
 import net.markdrew.biblebowl.api.GameKindDto
 import net.markdrew.biblebowl.api.GamePhase
@@ -34,35 +28,15 @@ import net.markdrew.biblebowl.api.VerseDto
 import net.markdrew.biblebowl.client.ApiException
 import net.markdrew.biblebowl.client.TbbApi
 import net.markdrew.biblebowl.client.untilItLands
-import net.markdrew.biblebowl.server.InventedChapter
 import net.markdrew.biblebowl.server.TestPostgres
-import net.markdrew.biblebowl.server.data.DEFAULT_SEASON
-import net.markdrew.biblebowl.server.data.InMemorySeasonRepository
-import net.markdrew.biblebowl.server.data.PeopleTable
-import net.markdrew.biblebowl.server.data.PostgresGameRepository
-import net.markdrew.biblebowl.server.data.PostgresUserRepository
-import net.markdrew.biblebowl.server.data.UsersTable
-import net.markdrew.biblebowl.server.inventedStudyService
-import net.markdrew.biblebowl.server.module
-import net.markdrew.biblebowl.server.security.JwtService
-import net.markdrew.biblebowl.server.study.StudyDataRegistry
-import org.jetbrains.exposed.v1.core.SqlExpressionBuilder.eq
-import org.jetbrains.exposed.v1.jdbc.deleteWhere
-import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.AfterClass
-import java.net.ServerSocket
-import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private const val PLAYERS = 50
@@ -78,84 +52,6 @@ class FullClassTest {
         @JvmStatic
         @AfterClass
         fun unlock() = TestPostgres.unlock()
-    }
-
-    private val study = inventedStudyService(
-        "acts",
-        InventedChapter("The Long Road" to listOf("A baker walked home."), "The Winter" to listOf("It was cold.")),
-        InventedChapter("The Storm" to listOf("The wind rose."), "The Calm" to listOf("Everyone slept.")),
-        InventedChapter("The Harvest" to listOf("The farmers sang.")),
-        InventedChapter("The Feast" to listOf("They ate until morning.")),
-        InventedChapter("The Journey" to listOf("They left at dawn.")),
-    )
-    private val jwt = JwtService(secret = "test-secret")
-    private val seasons = InMemorySeasonRepository(DEFAULT_SEASON.copy(studySet = "acts", liveGameAccess = FeatureAccess.ON))
-
-    /** A server on a port of its own, that can stop and start again. */
-    private inner class Machine(val name: String) {
-        val port = ServerSocket(0).use { it.localPort }
-        @Volatile private var server: EmbeddedServer<*, *>? = null
-        val isUp get() = server != null
-
-        fun start() {
-            val db = TestPostgres.db
-            server = embeddedServer(Netty, port, "127.0.0.1") {
-                module(
-                    users = PostgresUserRepository(db), games = PostgresGameRepository(db), jwt = jwt, seasons = seasons,
-                    study = StudyDataRegistry.fixed(study),
-                )
-            }.start(wait = false)
-        }
-
-        fun stop() {
-            val stopping = server
-            server = null
-            stopping?.stop(0, 0)
-        }
-    }
-
-    /** Stands where Fly's proxy does: sends each connection to a server that is up, and hangs up when there is none. */
-    private class Proxy(private val machines: List<Machine>, private val allowsSockets: Boolean = true) : AutoCloseable {
-        private val door = ServerSocket(0)
-        private val open = ConcurrentHashMap.newKeySet<Socket>()
-        private val turn = AtomicInteger()
-        val url = "http://127.0.0.1:${door.localPort}"
-
-        init {
-            thread(isDaemon = true) { runCatching { while (true) accept(door.accept()) } }
-        }
-
-        private fun accept(client: Socket) {
-            thread(isDaemon = true) {
-                val up = machines.filter { it.isUp }
-                val server = if (up.isEmpty()) null else runCatching { Socket("127.0.0.1", up[turn.getAndIncrement() % up.size].port) }.getOrNull()
-                if (server == null) return@thread client.close()
-                open += client
-                open += server
-                thread(isDaemon = true) { pump(server, client, checks = false) }
-                pump(client, server, checks = !allowsSockets)
-            }
-        }
-
-        private fun pump(from: Socket, to: Socket, checks: Boolean) {
-            val bytes = ByteArray(16_384)
-            runCatching {
-                while (true) {
-                    val read = from.getInputStream().read(bytes)
-                    if (read < 0 || (checks && String(bytes, 0, read).lineSequence().first().contains("/live "))) break
-                    to.getOutputStream().write(bytes, 0, read)
-                }
-            }
-            for (socket in listOf(from, to)) {
-                open -= socket
-                runCatching { socket.close() }
-            }
-        }
-
-        override fun close() {
-            door.close()
-            open.forEach { runCatching { it.close() } }
-        }
     }
 
     /** One device, which taps each question once and remembers what the server took. */
@@ -212,27 +108,7 @@ class FullClassTest {
     @Test
     fun aFullClassPlaysAWholeGame() {
         if (!TestPostgres.available) { println("Postgres not reachable — skipping"); return }
-        TestPostgres.lock()
-        val db = TestPostgres.db
-        val host = PostgresUserRepository(db)
-            .create("host-${System.nanoTime()}@tbb.org", "Host", null, adult = true, passwordHash = "x", roles = emptyList())
-        val machines = listOf(Machine("one"), Machine("two")).onEach { it.start() }
-        try {
-            Proxy(machines).use { proxy ->
-                Proxy(machines, allowsSockets = false).use { strict ->
-                    runBlocking(Dispatchers.Default) {
-                        withTimeout(3.minutes) { play(jwt.issue(host.id, host.email), machines, proxy.url, strict.url) }
-                    }
-                }
-            }
-        } finally {
-            machines.forEach { it.stop() }
-            transaction(db) {
-                UsersTable.update({ UsersTable.id eq host.id }) { it[personId] = null } // the two refer to each other
-                PeopleTable.deleteWhere { managedByUserId eq host.id }
-                UsersTable.deleteWhere { UsersTable.id eq host.id }
-            }
-        }
+        withTwoServers { token, machines, url, urlWithoutSockets -> play(token, machines, url, urlWithoutSockets) }
     }
 
     private suspend fun play(token: String, machines: List<Machine>, url: String, urlWithoutSockets: String) = coroutineScope {

@@ -176,7 +176,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         fit = {}
         stage.className = "tbb-stage" + if (view.phase == GamePhase.LOBBY || view.phase == GamePhase.PODIUM) " tbb-stage-dark" else ""
         when (view.phase) {
-            GamePhase.SETUP -> Unit
+            GamePhase.SETUP, GamePhase.COUNTDOWN, GamePhase.RACING -> Unit // nobody can host a race yet
             GamePhase.LOBBY -> lobby()
             GamePhase.READING, GamePhase.ANSWERING -> question()
             GamePhase.ANSWER -> answer(view.answer!!)
@@ -456,7 +456,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                 view.canReplay -> startOver("Replay the missed ones", HostCommand.Replay)
                 else -> newGame()
             }
-            GamePhase.SETUP, GamePhase.READING -> null
+            GamePhase.SETUP, GamePhase.READING, GamePhase.COUNTDOWN, GamePhase.RACING -> null
         }
     }
 
