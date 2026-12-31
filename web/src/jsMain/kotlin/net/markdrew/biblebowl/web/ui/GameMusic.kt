@@ -4,7 +4,6 @@ import kotlinx.browser.document
 import kotlinx.browser.localStorage
 import kotlinx.browser.window
 import net.markdrew.biblebowl.client.GameTune
-import net.markdrew.biblebowl.client.thinkingSpeed
 import org.w3c.dom.HTMLAudioElement
 import org.w3c.dom.events.Event
 
@@ -30,7 +29,7 @@ class GameMusic {
     private var placesShown = 0
     private var hasBegun = false
     private var clockEnds: Double? = null
-    private var clockSeconds = 1
+    private var speedAt: (Long) -> Double = { 1.0 }
 
     var isMuted = runCatching { localStorage.getItem(MUTED_KEY) }.getOrNull() != null
         private set
@@ -81,10 +80,10 @@ class GameMusic {
         resume(new)
     }
 
-    /** Keeps the thinking tune in step with the question's clock; null while none is running. */
-    fun clock(remainingMs: Long?, seconds: Int) {
+    /** Keeps the thinking tune in step with a clock, null while none is running: how fast it plays depends on the time left. */
+    fun clock(remainingMs: Long?, speedAt: (Long) -> Double) {
         clockEnds = remainingMs?.let { nowMs() + it }
-        clockSeconds = seconds
+        this.speedAt = speedAt
     }
 
     fun mute(muted: Boolean) {
@@ -131,7 +130,7 @@ class GameMusic {
         }
         if (tune == GameTune.THINKING) {
             val remainingMs = clockEnds?.let { it - nowMs() }?.takeIf { it > -OVERDUE_MS }
-            playerOf(GameTune.THINKING).playbackRate = if (remainingMs == null) 1.0 else thinkingSpeed(remainingMs.toLong(), clockSeconds)
+            playerOf(GameTune.THINKING).playbackRate = if (remainingMs == null) 1.0 else speedAt(remainingMs.toLong())
         }
     }
 }

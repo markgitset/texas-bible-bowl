@@ -380,6 +380,7 @@ This renders the real pipeline without hitting Crossway.
   player has their own order, worked out again from their id, `asking` and answers (`RaceDeck`). An answer's row says
   where it left them (`run`, `best`, `next`), so while a race is on `byCode` reads only each player's latest; `change` and
   the podium read them all. The reply to an answer is the next view, and big screens catch up twice a second.
+  A phone gets views from both the reply and its live connection, so it drops any that `isOlderThan` the one it shows.
   On the web, `#host` sets a game up, `#host/game` is the big screen and `#play` is a player's device (`/play` on the site
   leads there). `LiveView` (`:client`) keeps a page up to date over a socket or by asking, and `GameSeat` keeps a player's
   place across reloads. `GameMusic` plays the big screen's tunes, whose sources, licences and required credit are in

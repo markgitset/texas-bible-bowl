@@ -3,7 +3,7 @@ title: "Privacy Policy"
 description: "What information Texas Bible Bowl collects through its website and app, how it is used, and how to delete your account."
 ---
 
-*Effective December 29, 2026*
+*Effective December 31, 2026*
 
 Texas Bible Bowl is operated by Bridges to the World, a 501(c)(3) non-profit organization doing
 business as Texas Bible Bowl ("we", "us"). This policy covers the website at texasbiblebowl.org,
@@ -54,8 +54,8 @@ account, we store while the game is open:
 - the name you play under, which can be just a first name, and the names on your team;
 - your answers, how long they took, and your score.
 
-Everyone in the room can see the names, the top five scores and the winners on the host's screen. When the game is over
-all of this is erased, as described under [How long we keep it](#how-long-we-keep-it), and nothing is kept about
+Everyone in the room can see the names, the top five scores and the winners on the host's screen. In a race, they can also
+see how many each player has right in a row, all the way through. When the game is over all of this is erased, as described under [How long we keep it](#how-long-we-keep-it), and nothing is kept about
 players who weren't signed in. For someone who joins with their account, or on a device handed to them for Practice, we
 also store how they answered with their practice, and the share of questions we expect them to get right, which sets
 their head start in the next game. For the host, we store the settings they chose and which questions their last two
@@ -99,7 +99,8 @@ We do not use your information for advertising, and we do not sell or rent it to
 - **Practice results** are shown only to the person practicing and to the account that manages them.
   Coaches and event staff can't see them in the app. Registrars can look up the name and birthdate of
   someone you add for practice, as they can for anyone on a registration.
-- **Everyone in a live game** can see the names on the host's screen, and the top scores.
+- **Everyone in a live game** can see the names on the host's screen, and the top scores or, in a race,
+  everyone's streak.
 - **Other users of the app** otherwise see only your display name, on questions you contributed. Scores
   are visible to the contestant, to whoever manages their registration, and to event staff.
 - **Service providers** that host the service for us: Fly.io (servers), Neon (database) and our

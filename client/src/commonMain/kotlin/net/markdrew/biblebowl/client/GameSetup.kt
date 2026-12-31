@@ -1,6 +1,7 @@
 package net.markdrew.biblebowl.client
 
 import net.markdrew.biblebowl.api.GameKindDto
+import net.markdrew.biblebowl.api.GameMode
 import net.markdrew.biblebowl.api.GameScope
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.PracticeKind
@@ -22,9 +23,14 @@ class GameSetup(val chapters: List<VerseDto>) {
         )
     }
 
-    /** [saved] settings brought up to date, or a first game's. This week's reading starts over when it isn't in this study set. */
-    fun startingFrom(saved: GameSettingsDto?): GameSettingsDto {
-        val first = firstGame()
+    /** A first game's settings, but asking only about chapter headings. */
+    private fun firstRace(): GameSettingsDto = firstGame().let { game ->
+        game.copy(mode = GameMode.RACE, kinds = game.kinds.map { it.copy(on = it.kind == PracticeKind.HEADING) })
+    }
+
+    /** [saved] settings brought up to date, or those of a first game of this [mode]. This week's reading starts over when it isn't in this study set. */
+    fun startingFrom(saved: GameSettingsDto?, mode: GameMode = GameMode.QUESTIONS): GameSettingsDto {
+        val first = if (mode == GameMode.RACE) firstRace() else firstGame()
         if (saved == null) return first
         val isInSet = listOf(saved.reading.from, saved.reading.to).all { indexOf(it) >= 0 }
         return withReading(saved, if (isInSet) saved.reading else first.reading)

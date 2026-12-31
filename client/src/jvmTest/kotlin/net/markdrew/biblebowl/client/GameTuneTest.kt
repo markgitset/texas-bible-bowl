@@ -10,7 +10,7 @@ class GameTuneTest {
     @Test
     fun musicPlaysFromTheLobbyToTheLastAnswer() {
         assertEquals(GameTune.LOBBY, gameTune(GamePhase.LOBBY, winnersShown = false, places = 0))
-        for (phase in listOf(GamePhase.READING, GamePhase.ANSWERING, GamePhase.ANSWER, GamePhase.INTERRUPTED)) {
+        for (phase in listOf(GamePhase.COUNTDOWN, GamePhase.RACING, GamePhase.READING, GamePhase.ANSWERING, GamePhase.ANSWER, GamePhase.INTERRUPTED)) {
             assertEquals(GameTune.THINKING, gameTune(phase, winnersShown = false, places = 0), "$phase")
         }
     }
@@ -48,6 +48,17 @@ class GameTuneTest {
         assertTrue(thinkingSpeed(3_000, 20) > thinkingSpeed(8_000, 20))
         assertEquals(1.3, thinkingSpeed(remainingMs = 0, seconds = 20))
         assertEquals(1.3, thinkingSpeed(remainingMs = -500, seconds = 20))
+    }
+
+    @Test
+    fun aRaceQuickensForItsLastMinuteAndAgainForItsLastTenSeconds() {
+        assertEquals(1.0, raceSpeed(remainingMs = null))
+        assertEquals(1.1, raceSpeed(60_000))
+        assertEquals(1.1, raceSpeed(10_000))
+        assertTrue(raceSpeed(5_000) > 1.1)
+        assertEquals(1.3, raceSpeed(0))
+        assertEquals(1.3, raceSpeed(-500))
+        assertEquals(5, (0L..60_000L step 50).map(::raceSpeed).distinct().size)
     }
 
     @Test

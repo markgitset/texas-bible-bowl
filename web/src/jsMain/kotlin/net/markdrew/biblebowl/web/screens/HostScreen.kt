@@ -4,6 +4,7 @@ import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import net.markdrew.biblebowl.api.GAME_SECONDS
 import net.markdrew.biblebowl.api.GameKindDto
+import net.markdrew.biblebowl.api.GameMode
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.api.GameScope
 import net.markdrew.biblebowl.api.GameSettingsDto
@@ -12,6 +13,7 @@ import net.markdrew.biblebowl.api.HostHomeDto
 import net.markdrew.biblebowl.api.HostViewDto
 import net.markdrew.biblebowl.api.MAX_GAME_QUESTIONS
 import net.markdrew.biblebowl.api.PracticeKind
+import net.markdrew.biblebowl.api.RACE_TO_WIN
 import net.markdrew.biblebowl.api.ReadingDto
 import net.markdrew.biblebowl.api.VerseDto
 import net.markdrew.biblebowl.client.ApiException
@@ -40,6 +42,14 @@ private const val ABOUT_SPEED =
 
 private const val ABOUT_HEAD_STARTS =
     "Players who usually miss more begin with extra points, up to 200 a question, to make up about half the difference. " +
+        "It comes from their past games, or their division if they're new. Guests get none unless you tap their name in the lobby."
+
+private const val ABOUT_RACE =
+    "Everyone goes at their own pace, each with their own order of questions. The first to get enough right in a row wins, and " +
+        "then everyone else has one more minute. A miss sends a player back to the start."
+
+private const val ABOUT_RACE_HEAD_STARTS =
+    "Players who usually miss more begin with a few already right, and a miss takes them back to there instead of to 0. " +
         "It comes from their past games, or their division if they're new. Guests get none unless you tap their name in the lobby."
 
 /** Goes to the sign-in form if that is why a host's request failed. True when it did. */
@@ -122,10 +132,20 @@ object HostScreen {
     /** The settings, and the questions chosen by them once the host has asked to see them. */
     private class Setup(private val body: HTMLElement, home: HostHomeDto, private var game: HostViewDto?) {
         private val setup = GameSetup(home.chapters)
-        private var settings: GameSettingsDto = setup.startingFrom(game?.settings ?: home.settings)
+        private var settings: GameSettingsDto = (game?.settings?.mode ?: home.lastMode).let { mode ->
+            setup.startingFrom(game?.settings ?: if (mode == GameMode.RACE) home.race else home.settings, mode)
+        }
+
+        /** The other kind of game's settings, for when the host changes to it. */
+        private var others: GameSettingsDto =
+            if (isRace) setup.startingFrom(home.settings, GameMode.QUESTIONS) else setup.startingFrom(home.race, GameMode.RACE)
+        private val isRace: Boolean get() = settings.mode == GameMode.RACE
+
         /** Settings that the host has been told have too few questions, and may start anyway. */
         private var knownShort: GameSettingsDto? = null
         private var showsAnswers = false
+        /** The settings of a race that the server found too few questions for. */
+        private var tooFew: GameSettingsDto? = null
         private var isPreviewed = false
         private var isBusy = false
 
@@ -143,7 +163,12 @@ object HostScreen {
             }
             body.child("div", "card section-card mb-3") {
                 child("div", "card-body") {
-                    child("h2", "h5 card-title mt-0", "This week's reading")
+                    child("h2", "h5 card-title mt-0", "Kind of game")
+                    chipRow(listOf("Question by question" to GameMode.QUESTIONS, "Race" to GameMode.RACE), settings.mode, keyGroup = "mode", name = "Kind of game") {
+                        if (it != settings.mode) changeKind()
+                    }
+                    if (isRace) child("p", "small text-muted mb-0", ABOUT_RACE)
+                    child("h2", "h5 mt-4", "This week's reading")
                     readingPicker("week", settings.reading) {
                         settings = setup.withReading(settings, it)
                     }
@@ -151,17 +176,31 @@ object HostScreen {
                     settings.kinds.forEachIndexed { index, kind -> kindLine(index, kind) }
                 }
             }
-            body.child("div", "card section-card mb-3") { child("div", "card-body") { howItRuns() } }
+            body.child("div", "card section-card mb-3") { child("div", "card-body") { if (isRace) howARaceRuns() else howItRuns() } }
 
             foot = body.child("div")
             drawFoot(problem)
             window.scrollTo(0.0, scroll)
         }
 
+        /** This week's reading is the same whichever kind of game it is for. */
+        private fun changeKind() {
+            val before = settings
+            settings = setup.withReading(others, before.reading)
+            others = before
+            draw()
+        }
+
         private fun drawFoot(problem: String? = null) {
             foot.clear()
             val status = foot.child("div") { setAttribute("role", "status") }
             problem?.let { status.errorLine(it) }
+            if (tooFew == settings && settings.kinds.any { it.kind == PracticeKind.WHAT_HAPPENS && !it.on }) {
+                foot.button("Add “${PracticeKind.WHAT_HAPPENS.gameLabel}”", "btn-outline-primary mb-3", id = "add-events") {
+                    settings = settings.copy(kinds = settings.kinds.map { if (it.kind == PracticeKind.WHAT_HAPPENS) it.copy(on = true) else it })
+                    draw()
+                }
+            }
             shortfall()?.let { status.child("p", "fw-semibold", it) }
             foot.child("div", "d-flex flex-wrap gap-2 mb-4") {
                 button("Preview questions", "btn-outline-primary", id = "preview") {
@@ -178,7 +217,7 @@ object HostScreen {
 
         private fun shortfall(): String? {
             val total = prepared?.total ?: return null
-            if (total >= settings.questions) return null
+            if (isRace || total >= settings.questions) return null
             return if (total == 1) "There is only 1 question about that." else "There are only $total questions about that."
         }
 
@@ -247,26 +286,36 @@ object HostScreen {
             select.addEventListener("change", { onPick(select.selectedIndex) })
         }
 
-        private fun HTMLElement.howItRuns() {
+        private fun HTMLElement.numberBox(id: String, label: String, range: IntRange, get: () -> Int, set: (Int) -> Unit) {
             child("div", "d-flex align-items-center gap-2 mb-3") {
-                child("label", text = "Questions") { setAttribute("for", "game-questions") }
+                child("label", text = label) { setAttribute("for", id) }
                 val input = child("input", "form-control") as HTMLInputElement
-                input.id = "game-questions"
+                input.id = id
                 input.type = "number"
-                input.min = "1"
-                input.max = "$MAX_GAME_QUESTIONS"
+                input.min = "${range.first}"
+                input.max = "${range.last}"
                 input.style.width = "5.5rem"
-                input.value = "${settings.questions}"
+                input.value = "${get()}"
                 input.addEventListener("input", {
-                    val typed = input.value.toIntOrNull()?.coerceIn(1, MAX_GAME_QUESTIONS)
-                    if (typed != null && typed != settings.questions) {
-                        settings = settings.copy(questions = typed)
+                    // "1" is on the way to "12", so it isn't yet a number out of range.
+                    val typed = input.value.toIntOrNull()?.coerceAtMost(range.last)?.takeIf { it in range }
+                    if (typed != null && typed != get()) {
+                        set(typed)
                         drawFoot()
                     }
                 })
-                // Leaving the box draws nothing, or a tap on Start would find that its button had been replaced.
-                input.addEventListener("change", { input.value = "${settings.questions}" })
+                // Leaving the box draws only the box, or a tap on Start would find that its button had been replaced.
+                input.addEventListener("change", { input.value = "${get()}" })
             }
+        }
+
+        private fun HTMLElement.howARaceRuns() {
+            numberBox("race-to-win", "Right in a row to win", RACE_TO_WIN, { settings.toWin }) { settings = settings.copy(toWin = it) }
+            optionSwitch("Head starts for players who find it harder", settings.headStarts, ABOUT_RACE_HEAD_STARTS) { settings = settings.copy(headStarts = it); draw() }
+        }
+
+        private fun HTMLElement.howItRuns() {
+            numberBox("game-questions", "Questions", 1..MAX_GAME_QUESTIONS, { settings.questions }) { settings = settings.copy(questions = it) }
             child("div", "mb-1", "Time to answer")
             chipRow(GAME_SECONDS.map { "$it seconds" to it }, settings.seconds, keyGroup = "seconds", name = "Time to answer") {
                 settings = settings.copy(seconds = it)
@@ -312,7 +361,7 @@ object HostScreen {
                                 }
                             }
                         }
-                        button("Swap", "btn-outline-secondary btn-sm", id = "swap-$index") {
+                        if (!isRace) button("Swap", "btn-outline-secondary btn-sm", id = "swap-$index") {
                             act {
                                 Session.api.commandGame(shown.code, HostCommand.Swap(index))
                                 game = Session.api.hostLook(shown.code)
@@ -359,6 +408,10 @@ object HostScreen {
                     when ((e as? ApiException)?.errorCode) {
                         // Opened, started or ended from another computer or tab since this page was drawn.
                         "game_open", "game_over", "not_now" -> return@launchForPage load(body)
+                        "too_few" -> {
+                            tooFew = settings
+                            problem = friendlyError(e)
+                        }
                         else -> problem = friendlyError(e)
                     }
                 } finally {
