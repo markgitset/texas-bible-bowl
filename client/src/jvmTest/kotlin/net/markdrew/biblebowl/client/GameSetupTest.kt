@@ -1,5 +1,6 @@
 package net.markdrew.biblebowl.client
 
+import net.markdrew.biblebowl.api.GameMode
 import net.markdrew.biblebowl.api.GameScope
 import net.markdrew.biblebowl.api.GameSettingsDto
 import net.markdrew.biblebowl.api.PracticeKind
@@ -33,6 +34,15 @@ class GameSetupTest {
         assertEquals(ReadingDto(acts(1, 1), acts(3, 26)), game.readingOf(PracticeKind.WHAT_HAPPENS))
         assertEquals(reading, game.readingOf(PracticeKind.DETAIL))
         assertEquals(reading, game.readingOf(PracticeKind.FILL_BLANK))
+    }
+
+    @Test
+    fun aFirstRaceAsksOnlyAboutHeadingsThroughTheReading() {
+        val race = setup.withReading(setup.startingFrom(null, GameMode.RACE), ReadingDto(acts(2, 1), acts(2, 20)))
+        assertEquals(GameMode.RACE, race.mode)
+        assertEquals(listOf(PracticeKind.HEADING), race.kinds.filter { it.on }.map { it.kind })
+        assertEquals(ReadingDto(acts(1, 1), acts(2, 47)), race.readingOf(PracticeKind.HEADING))
+        assertEquals(GameMode.QUESTIONS, setup.startingFrom(null, GameMode.QUESTIONS).mode)
     }
 
     @Test

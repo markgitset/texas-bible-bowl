@@ -251,7 +251,7 @@ data class PlayerViewDto(
     val finish: PlayerFinishDto? = null,
     /** The whole podium has been shown. */
     val isOver: Boolean = false,
-    /** From the start of a race until its podium. */
+    /** Null when the game isn't a race. */
     val race: PlayerRaceDto? = null,
 )
 

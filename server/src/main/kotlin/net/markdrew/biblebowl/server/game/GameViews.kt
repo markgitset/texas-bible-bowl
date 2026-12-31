@@ -139,7 +139,7 @@ fun GameState.playerView(playerId: String, now: Long): PlayerViewDto? {
         },
         finish = finish?.let { PlayerFinishDto(it.place, of = finishes.size, right = player.right, asked = if (isRace) player.raced.size else questions.size - player.from) },
         isOver = isPodiumDone,
-        race = if (isRaceOn) raceView(player, now) else null,
+        race = if (isRace) raceView(player, now) else null,
     )
 }
 

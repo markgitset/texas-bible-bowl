@@ -3,6 +3,7 @@ package net.markdrew.biblebowl.server.game
 import kotlinx.serialization.json.Json
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.api.PlayerFinishDto
+import net.markdrew.biblebowl.api.HeadStartSize
 import net.markdrew.biblebowl.api.PlayerRaceDto
 import net.markdrew.biblebowl.api.RaceAnswerDto
 import net.markdrew.biblebowl.api.RaceTrackDto
@@ -120,6 +121,13 @@ class RaceViewsTest {
         assertEquals(PlayerFinishDto(place = 2, of = 2, right = 1, asked = 2), game.phone("Ben").finish)
         assertNull(game.phone("Cal").finish)
         assertTrue(game.phone("Cal").isOver)
-        assertNull(game.phone("Cal").race)
+        assertEquals(5, game.phone("Cal").race?.toWin)
+    }
+
+    @Test
+    fun aPhoneInTheLobbyKnowsThatItIsARaceAndWhereItStarts() {
+        val game = raceGame("Ann", toWin = 10)
+        game.apply(game.state.setHeadStart("Ann", HeadStartSize.MEDIUM))
+        assertEquals(PlayerRaceDto(toWin = 10, run = 3, number = 0), game.phone("Ann").race)
     }
 }

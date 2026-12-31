@@ -96,6 +96,44 @@ class NextIn(parent: Element, private val what: String, classes: String) {
     }
 }
 
+/** Counts down with a number alone, as before a race. */
+class CountDown(parent: Element, classes: String) {
+    private val number = parent.child("div", classes) { setAttribute("role", "timer") }
+    private var endsAt = 0.0
+
+    init {
+        tick()
+    }
+
+    fun set(remainingMs: Long) {
+        endsAt = nowMs() + remainingMs
+        draw()
+    }
+
+    private fun draw() {
+        val text = "${ceil((endsAt - nowMs()) / 1000).toInt().coerceAtLeast(1)}"
+        if (number.textContent != text) number.textContent = text
+    }
+
+    private fun tick() {
+        window.setTimeout({ if (number.isOnPage) { draw(); tick() } }, 50)
+    }
+}
+
+/** Someone's streak in a race: a square for each right answer it takes to win, with the head start a color of its own. */
+class StreakTrack(parent: Element, toWin: Int) {
+    private val track = parent.child("div", "tbb-track") { setAttribute("aria-hidden", "true") }
+    private val squares = List(toWin) { track.child("span") }
+
+    fun set(run: Int, start: Int) = squares.forEachIndexed { index, square ->
+        square.className = when {
+            index >= run -> ""
+            index < start -> "tbb-track-start"
+            else -> "tbb-track-right"
+        }
+    }
+}
+
 /** What comes after the answer to question [number] of [total]. */
 fun afterAnswer(number: Int, total: Int): String = if (number == total) "The winners" else "Next question"
 

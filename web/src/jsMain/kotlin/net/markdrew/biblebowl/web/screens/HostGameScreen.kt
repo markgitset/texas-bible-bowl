@@ -5,13 +5,18 @@ import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import net.markdrew.biblebowl.api.GameAnswerDto
 import net.markdrew.biblebowl.api.GameAwardsDto
+import net.markdrew.biblebowl.api.GameMode
 import net.markdrew.biblebowl.api.GamePhase
 import net.markdrew.biblebowl.api.HeadStartSize
 import net.markdrew.biblebowl.api.HostCommand
 import net.markdrew.biblebowl.api.HostPlayerDto
 import net.markdrew.biblebowl.api.HostViewDto
+import net.markdrew.biblebowl.api.RACE_LAST_MINUTE_MS
 import net.markdrew.biblebowl.client.ApiException
 import net.markdrew.biblebowl.client.gameTune
+import net.markdrew.biblebowl.client.raceSpeed
+import net.markdrew.biblebowl.client.raceTime
+import net.markdrew.biblebowl.client.thinkingSpeed
 import net.markdrew.biblebowl.client.untilItLands
 import net.markdrew.biblebowl.web.Routes
 import net.markdrew.biblebowl.web.Session
@@ -21,11 +26,13 @@ import net.markdrew.biblebowl.web.clear
 import net.markdrew.biblebowl.web.errorLine
 import net.markdrew.biblebowl.web.friendlyError
 import net.markdrew.biblebowl.web.isOnPage
+import net.markdrew.biblebowl.web.ui.CountDown
 import net.markdrew.biblebowl.web.ui.GameClock
 import net.markdrew.biblebowl.web.ui.GameMusic
 import net.markdrew.biblebowl.web.ui.NextIn
 import net.markdrew.biblebowl.web.ui.afterAnswer
 import net.markdrew.biblebowl.web.ui.ScreenKeys
+import net.markdrew.biblebowl.web.ui.StreakTrack
 import net.markdrew.biblebowl.web.ui.askLine
 import net.markdrew.biblebowl.web.ui.chip
 import net.markdrew.biblebowl.web.ui.choiceColor
@@ -50,6 +57,15 @@ private const val SETTLE_MS = 400
 
 /** The same for what erases the podium, which comes up just as everyone sees who won. */
 private const val PODIUM_SETTLE_MS = 2_000
+
+/** How long the big screen marks a miss. */
+private const val MISS_SHOWS_MS = 1_500
+
+/** A race's players go into another column for every so many. */
+private const val LANES_IN_A_COLUMN = 12
+private const val MOST_LANE_COLUMNS = 4
+/** So that two players' lines don't fill the screen between them. */
+private const val FEWEST_LANE_ROWS = 6
 
 /**
  * The big screen: a live game from its lobby to its podium. It shows whatever the server last sent and keeps nothing of
@@ -104,6 +120,8 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     /** How many places the podium had when it was last drawn. */
     private var placesShown = 0
     private var verses: HTMLElement? = null
+    /** After a race's podium, the questions most missed are up instead. */
+    private var showsMissed = false
     private var isSending = false
 
     /** Runs until the page is left or the game is over. */
@@ -152,9 +170,14 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         if (new.phase == GamePhase.SETUP) return window.location.replace("#${Routes.HOST}")
         if (!::stage.isInitialized) build()
         view = new
-        music.clock(new.remainingMs.takeIf { new.phase == GamePhase.ANSWERING }, new.settings.seconds)
+        when (new.phase) {
+            GamePhase.RACING -> music.clock(new.remainingMs, ::raceSpeed)
+            GamePhase.ANSWERING -> music.clock(new.remainingMs) { thinkingSpeed(it, new.settings.seconds) }
+            else -> music.clock(null) { 1.0 }
+        }
         music.play(gameTune(new.phase, new.awards != null, new.podium.size), new.podium.size)
-        val key = listOf(new.phase, new.asking, new.podium.size, new.awards != null)
+        if (new.phase != GamePhase.PODIUM) showsMissed = false
+        val key = listOf(new.phase, new.asking, new.podium.size, new.awards != null, showsMissed)
         val names = listOf(new.top, new.podium, new.awards)
         if (key != sceneKey || names != namesKey) {
             if (key != sceneKey) {
@@ -174,14 +197,16 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         scene.clear()
         refresh = {}
         fit = {}
-        stage.className = "tbb-stage" + if (view.phase == GamePhase.LOBBY || view.phase == GamePhase.PODIUM) " tbb-stage-dark" else ""
+        stage.className = "tbb-stage" + if (view.phase == GamePhase.LOBBY || view.phase == GamePhase.COUNTDOWN || (view.phase == GamePhase.PODIUM && !showsMissed)) " tbb-stage-dark" else ""
         when (view.phase) {
-            GamePhase.SETUP, GamePhase.COUNTDOWN, GamePhase.RACING -> Unit // nobody can host a race yet
+            GamePhase.SETUP -> Unit
+            GamePhase.COUNTDOWN -> countdown()
+            GamePhase.RACING -> race()
             GamePhase.LOBBY -> lobby()
             GamePhase.READING, GamePhase.ANSWERING -> question()
             GamePhase.ANSWER -> answer(view.answer!!)
             GamePhase.INTERRUPTED -> interrupted()
-            GamePhase.PODIUM -> podium()
+            GamePhase.PODIUM -> if (showsMissed) mostMissed() else podium()
         }
         drawControls()
         refresh(view)
@@ -239,7 +264,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             setAttribute("type", "button")
             setAttribute("data-id", player.id)
             child("span", "tbb-name-text", player.name)
-            if (player.headStart > 0) child("span", "tbb-name-start", "+${points(player.headStart)}")
+            if (player.headStart > 0) child("span", "tbb-name-start", if (isRace) "from ${player.headStart}" else "+${points(player.headStart)}")
             if (!player.connected) child("span", "tbb-name-gone", "away")
             title = if (player.connected) "Change or remove ${player.name}" else "${player.name} isn't connected"
             addEventListener("click", { playerDialog(player.id) })
@@ -384,6 +409,102 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         }
     }
 
+    // --- a race ----------------------------------------------------------------------------------
+
+    private fun countdown() {
+        lateinit var number: CountDown
+        scene.child("div", "tbb-countdown") {
+            child("h1", text = "First to ${view.settings.toWin} right in a row wins")
+            number = CountDown(this, "tbb-countdown-number")
+        }
+        refresh = { view -> view.remainingMs?.let(number::set) }
+    }
+
+    /** One player's line in a race. */
+    private inner class Lane(parent: HTMLElement) {
+        private val line = parent.child("li", "tbb-lane")
+        private val name = line.child("span", "tbb-name-text")
+        private val track = StreakTrack(line, view.settings.toWin)
+        private val number = line.child("span", "tbb-lane-number")
+        private var run: Int? = null
+        private var missedFor = 0
+
+        fun set(player: HostPlayerDto) {
+            val now = player.track ?: return
+            name.textContent = player.name
+            line.classList.toggle("tbb-lane-away", !player.connected)
+            line.classList.toggle("tbb-lane-done", now.place != null)
+            track.set(now.run, player.headStart)
+            number.textContent = now.place?.let(::ordinal) ?: "${now.run}"
+            val before = run
+            run = now.run
+            if (before != null && now.run < before) {
+                line.classList.add("tbb-lane-missed")
+                window.clearTimeout(missedFor)
+                missedFor = window.setTimeout({ line.classList.remove("tbb-lane-missed") }, MISS_SHOWS_MS)
+            }
+        }
+    }
+
+    private fun race() {
+        val head = scene.child("div", "tbb-race-top")
+        val news = head.child("h1") { setAttribute("role", "status") }
+        val clockBox = head.child("div", "tbb-race-clock")
+        val join = scene.child("div", "tbb-race-join")
+        val lanes = scene.child("ol", "tbb-lanes")
+        val waiting = scene.child("div", "tbb-race-waiting")
+        var clock: GameClock? = null
+        var shown = mapOf<String, Lane>()
+        fit = { news.fitText(largest = 2.8, smallest = 1.5) }
+        refresh = { view ->
+            val racers = view.players.filter { it.track != null }
+            if (racers.map { it.id } != shown.keys.toList()) {
+                lanes.clear()
+                val columns = ((racers.size + LANES_IN_A_COLUMN - 1) / LANES_IN_A_COLUMN).coerceIn(1, MOST_LANE_COLUMNS)
+                lanes.className = "tbb-lanes tbb-lanes-$columns"
+                val rows = maxOf(FEWEST_LANE_ROWS, (racers.size + columns - 1) / columns)
+                lanes.style.setProperty("--rows", "$rows")
+                shown = racers.associate { it.id to Lane(lanes) }
+            }
+            racers.forEach { shown.getValue(it.id).set(it) }
+            val winners = racers.filter { it.track?.place == 1 }.map { it.name }
+            val text = when {
+                winners.isNotEmpty() -> "${namesLine(winners)} ${if (winners.size == 1) "wins" else "win"}! Everyone else, keep going"
+                view.remainingMs != null -> "Last minute! The longest streak wins"
+                else -> "First to ${view.settings.toWin} right in a row wins"
+            }
+            val hadClock = clock != null
+            view.remainingMs?.let { left -> (clock ?: GameClock(clockBox, RACE_LAST_MINUTE_MS.toInt()).also { clock = it }).set(left) }
+            if (news.textContent != text || hadClock != (clock != null)) {
+                news.textContent = text
+                fit()
+            }
+            join.textContent = if (view.locked || view.remainingMs != null) "" else "Join at $address with code $code"
+            val next = view.players.filter { it.track == null }.map { it.name }
+            waiting.textContent = if (next.isEmpty()) "" else "In the next race: ${namesLine(next, most = 6)}"
+        }
+    }
+
+    private fun mostMissed() {
+        scene.child("h1", "tbb-missed-title", if (view.mostMissed.size == 1) "The most missed question" else "The most missed questions")
+        val isOneKind = view.mostMissed.map { it.kind }.distinct().size == 1
+        if (isOneKind) scene.child("div", "tbb-missed-ask", view.mostMissed.first().kind.askLine)
+        val list = scene.child("ol", "tbb-missed") {
+            view.mostMissed.forEach { question ->
+                child("li") {
+                    if (!isOneKind) child("div", "tbb-missed-ask", question.kind.askLine)
+                    child("div", "tbb-missed-prompt", question.prompt)
+                    child("div", "tbb-missed-answer") {
+                        child("span", text = "✓ ") { setAttribute("aria-hidden", "true") }
+                        child("strong", text = question.answer)
+                        if (question.references.isNotEmpty()) child("span", "tbb-missed-where", question.references.joinToString("; "))
+                    }
+                }
+            }
+        }
+        fit = { list.fitText(largest = 2.4, smallest = 1.5) }
+    }
+
     // --- the podium -------------------------------------------------------------------------------
 
     private fun podium() {
@@ -403,7 +524,10 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                             val shown = if (there.names.size <= 4) there.names else there.names.take(3) + "and ${there.names.size - 3} others"
                             shown.forEach { child("div", "tbb-name-text", it) }
                         }
-                        child("div", "tbb-podium-score", points(there.score))
+                        child("div", "tbb-podium-score", when (val time = there.timeMs) {
+                            null -> if (isRace) "${there.score} in a row" else points(there.score)
+                            else -> "${view.settings.toWin} in a row in ${raceTime(time)}"
+                        })
                     }
                     child("div", "tbb-podium-step", if (there == null) "" else ordinal(place))
                 }
@@ -418,6 +542,12 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                 child("div") {
                     child("strong", text = "Most right: ")
                     append("${namesLine(awards.mostRight)}, with ${awards.right}")
+                }
+            }
+            if (awards.comeback.isNotEmpty()) {
+                child("div") {
+                    child("strong", text = "Best comeback: ")
+                    append(namesLine(awards.comeback))
                 }
             }
             if (awards.longestRun.isNotEmpty() && awards.run > 1) {
@@ -441,6 +571,13 @@ private class BigScreen(private val container: HTMLElement, private val code: St
     /** Null once live games are off, since a game can then be finished but not started over. */
     private fun newGame() = if (Session.liveGamesOpen) startOver("New game", HostCommand.NewGame) else null
 
+    private val isRace: Boolean get() = view.settings.mode == GameMode.RACE
+
+    private fun showMissed(shows: Boolean) {
+        showsMissed = shows
+        show(view)
+    }
+
     /** What the main button does now, and Space and Enter too as a rule, or null when the game goes on by itself. */
     private fun mainAction(): MainAction? {
         fun next(label: String) = MainAction(label, byKey = true) {
@@ -453,10 +590,18 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             GamePhase.INTERRUPTED -> next("Ask it again")
             GamePhase.PODIUM -> when {
                 !isPodiumDone -> null
+                isRace && view.mostMissed.isNotEmpty() && !showsMissed -> MainAction("The most missed questions", byKey = true) {
+                    if (nowMs() - sceneAt > PODIUM_SETTLE_MS) showMissed(true)
+                }
+                isRace -> startOver("Race again", HostCommand.RaceAgain)
                 view.canReplay -> startOver("Replay the missed ones", HostCommand.Replay)
                 else -> newGame()
             }
-            GamePhase.SETUP, GamePhase.READING, GamePhase.COUNTDOWN, GamePhase.RACING -> null
+            // Not by key, since the minute can't be taken back once it has begun.
+            GamePhase.RACING -> if (view.remainingMs != null) null else MainAction("Last minute", byKey = false) {
+                if (nowMs() - sceneAt > SETTLE_MS) send(HostCommand.LastMinute(view.asking))
+            }
+            GamePhase.SETUP, GamePhase.READING, GamePhase.COUNTDOWN -> null
         }
     }
 
@@ -485,13 +630,14 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             }
             if (view.phase != GamePhase.PODIUM) {
                 tool(if (view.locked) "Let others join" else "Lock the game", "lock") { send(HostCommand.Lock(!view.locked)) }
-                tool(if (view.settings.auto) "Auto is on" else "Auto is off", "auto") { send(HostCommand.Auto(!view.settings.auto)) }
+                if (!isRace) tool(if (view.settings.auto) "Auto is on" else "Auto is off", "auto") { send(HostCommand.Auto(!view.settings.auto)) }
             }
             if (view.phase == GamePhase.ANSWER) {
                 if (view.settings.auto && !view.held) tool("Wait here", "hold") { send(HostCommand.Hold) }
                 tool("Show the verses", "verses") { showVerses() }
             }
-            if (view.phase == GamePhase.PODIUM && isPodiumDone && view.canReplay) newGame()?.let { tool(it.label, "new", it.press) }
+            if (view.phase == GamePhase.PODIUM && isPodiumDone && (isRace || view.canReplay)) newGame()?.let { tool(it.label, "new", it.press) }
+            if (showsMissed) tool("Back to the podium", "podium") { showMissed(false) }
             tool(if (music.isMuted) "Music is off" else "Music is on", "music") {
                 music.mute(!music.isMuted)
                 drawControls()
@@ -585,8 +731,13 @@ private class BigScreen(private val container: HTMLElement, private val code: St
                 button("Rename", "btn-primary") { change(HostCommand.Rename(id, input.value)) }
                 addEventListener("submit", { it.preventDefault(); change(HostCommand.Rename(id, input.value)) })
             }
-            if (view.settings.headStarts) {
-                child("div", "mb-1", if (player.headStart == 0) "Head start: none" else "Head start: ${points(player.headStart)} points")
+            // A race's head starts stay as they are until it is over.
+            if (view.settings.headStarts && view.phase != GamePhase.COUNTDOWN && view.phase != GamePhase.RACING) {
+                child("div", "mb-1", when {
+                    player.headStart == 0 -> "Head start: none"
+                    isRace -> "Head start: ${player.headStart} right in a row"
+                    else -> "Head start: ${points(player.headStart)} points"
+                })
                 child("div", "d-flex flex-wrap gap-1 mb-3") {
                     val usual = if (player.signedIn) "Worked out for them" else null
                     val sizes = listOf(null to usual, HeadStartSize.NONE to "None", HeadStartSize.SMALL to "Small", HeadStartSize.MEDIUM to "Medium", HeadStartSize.LARGE to "Large")

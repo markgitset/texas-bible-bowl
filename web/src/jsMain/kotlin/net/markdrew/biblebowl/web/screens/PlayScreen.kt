@@ -9,9 +9,14 @@ import net.markdrew.biblebowl.api.JoinMember
 import net.markdrew.biblebowl.api.JoinRequest
 import net.markdrew.biblebowl.api.PRACTICE_DEVICE_PERSON
 import net.markdrew.biblebowl.api.PlayerFinishDto
+import net.markdrew.biblebowl.api.PlayerRaceDto
 import net.markdrew.biblebowl.api.PlayerResultDto
 import net.markdrew.biblebowl.api.PlayerViewDto
+import net.markdrew.biblebowl.api.RACE_LAST_MINUTE_MS
+import net.markdrew.biblebowl.api.RaceAnswerDto
+import net.markdrew.biblebowl.api.RaceAnswerRequest
 import net.markdrew.biblebowl.client.ApiException
+import net.markdrew.biblebowl.client.isOlderThan
 import net.markdrew.biblebowl.client.untilItLands
 import net.markdrew.biblebowl.web.GameSeat
 import net.markdrew.biblebowl.web.PracticeDevice
@@ -20,11 +25,14 @@ import net.markdrew.biblebowl.web.Session
 import net.markdrew.biblebowl.web.Shell
 import net.markdrew.biblebowl.web.child
 import net.markdrew.biblebowl.web.clear
+import net.markdrew.biblebowl.web.isOnPage
 import net.markdrew.biblebowl.web.errorLine
 import net.markdrew.biblebowl.web.friendlyError
+import net.markdrew.biblebowl.web.ui.CountDown
 import net.markdrew.biblebowl.web.ui.GameClock
 import net.markdrew.biblebowl.web.ui.NextIn
 import net.markdrew.biblebowl.web.ui.ScreenKeys
+import net.markdrew.biblebowl.web.ui.StreakTrack
 import net.markdrew.biblebowl.web.ui.afterAnswer
 import net.markdrew.biblebowl.web.ui.askLine
 import net.markdrew.biblebowl.web.ui.chipRow
@@ -42,6 +50,8 @@ import org.w3c.dom.HTMLInputElement
 
 private const val LONGEST_NAME = 20
 private const val MOST_IN_A_TEAM = 10
+/** How long a new question in a race ignores taps. */
+private const val RACE_SETTLE_MS = 400
 private const val LOCKED = "That game isn't letting anyone else in. Ask the host to unlock it."
 
 /** Joining a live game with its code, then playing it. No account is needed. */
@@ -272,6 +282,7 @@ object PlayScreen {
                 throw e
             } catch (e: Throwable) {
                 GameSeat.forget()
+                phone.stopKeys()
                 if (!phone.hasFinished) askCode(page, "You're no longer in that game. It may be over, or the host may have removed you.")
             }
         }
@@ -293,6 +304,14 @@ object PlayScreen {
         /** The question that the server wouldn't take this phone's answer to. */
         private var tooLateFor: Int? = null
 
+        /** The latest view of a race, which a slower message may be older than. */
+        private var shown: PlayerViewDto? = null
+        /** The race's last minute, which stays up from one question to the next. */
+        private lateinit var clockBox: HTMLElement
+        private var clock: GameClock? = null
+        /** The race that [clock] is for, by its [PlayerViewDto.asking]. */
+        private var clockFor: Int? = null
+
         var hasFinished = false
             private set
 
@@ -302,6 +321,7 @@ object PlayScreen {
             Shell.hideSiteMenus()
             top = page.child("div", "tbb-play-top")
             offline = page.child("div") { setAttribute("role", "status") }
+            clockBox = page.child("div")
             scene = page.child("div")
             spoken = page.child("div", "visually-hidden") { setAttribute("aria-live", "polite") }
             page.child("div", "tbb-play-leave") {
@@ -312,10 +332,15 @@ object PlayScreen {
         }
 
         private fun joinAnother() {
-            if (!hasFinished && !window.confirm("Leave this game? You won't be able to come back to your points.")) return
+            if (shown?.isOver != true && !hasFinished && !window.confirm("Leave this game? You won't be able to come back to ${if (shown?.race == null) "your points" else "your place in it"}.")) return
             GameSeat.forget()
             Shell.replaceParams(emptyList())
             Session.onChange() // draws this page again
+        }
+
+        /** Or whatever is drawn here next would lose what is typed into it. */
+        fun stopKeys() {
+            keys.handler = { false }
         }
 
         fun connection(isOffline: Boolean) {
@@ -325,13 +350,20 @@ object PlayScreen {
         }
 
         fun show(view: PlayerViewDto) {
+            if (shown?.let(view::isOlderThan) == true) return
+            shown = view
             if (!::scene.isInitialized) build()
             hasFinished = view.finish != null
             top.clear()
             top.child("span", "text-truncate", view.name)
-            top.child("span", text = "${points(view.score)} points")
+            val race = view.race
+            top.child("span", text = if (race == null) "${points(view.score)} points" else if (view.phase == GamePhase.PODIUM) "" else "${race.run} of ${race.toWin}")
+            showLastMinute(view)
             val lobby = if (view.phase == GamePhase.LOBBY) view.name to view.headStart else null
-            val key = listOf(view.phase, view.asking, view.finish, view.phase == GamePhase.ANSWER && view.result != null, lobby)
+            val key = listOf(
+                view.phase, view.asking, view.finish, view.phase == GamePhase.ANSWER && view.result != null, lobby,
+                race != null && view.isOver, race?.number, race?.place, race?.isWaiting,
+            )
             if (key != sceneKey) {
                 sceneKey = key
                 refresh = {}
@@ -346,11 +378,12 @@ object PlayScreen {
             val question = view.question
             val finish = view.finish
             when (view.phase) {
-                GamePhase.COUNTDOWN, GamePhase.RACING -> Unit // nobody can host a race yet
+                GamePhase.COUNTDOWN -> view.race?.let(::countdown)
+                GamePhase.RACING -> view.race?.let { racing(view, it) }
                 GamePhase.SETUP -> message("Stay here for another game", "The host is choosing the questions.")
                 GamePhase.LOBBY -> message(
                     "You're in, ${view.name}",
-                    if (view.headStart > 0) "You begin with a head start of ${points(view.headStart)} points. Watch the big screen." else "Watch the big screen. The game will start soon.",
+                    view.race?.let(::raceRules) ?: if (view.headStart > 0) "You begin with a head start of ${points(view.headStart)} points. Watch the big screen." else "Watch the big screen. The game will start soon.",
                 )
                 GamePhase.READING -> if (question != null) reading(view, question)
                 GamePhase.ANSWERING -> if (question != null) answering(view, question)
@@ -360,7 +393,7 @@ object PlayScreen {
                     refresh = { next.set(it.remainingMs) }
                 }
                 GamePhase.INTERRUPTED -> message("Hold on", "That question was interrupted. The host will ask it again.")
-                GamePhase.PODIUM -> if (finish != null) finished(finish) else message("Watch the big screen", "Here come the winners.")
+                GamePhase.PODIUM -> if (finish != null) finished(finish) else if (view.race != null && view.isOver) noPlace(view) else message("Watch the big screen", "Here come the winners.")
             }
         }
 
@@ -464,6 +497,139 @@ object PlayScreen {
             scene.child("p", "text-center fs-5 mt-3", standing)
             spoken.textContent = "${title.removePrefix("✗ ")}. " + (if (right == true) "" else "The answer is ${choiceLetter(result.correctChoice)}, ${result.answer}. ") + standing
         }
+
+        // --- a race ---------------------------------------------------------------------
+
+        private fun raceRules(race: PlayerRaceDto) = "The first to get ${race.toWin} right in a row wins. " +
+            if (race.run == 0) "A miss takes you back to 0." else "You start at ${race.run}, and a miss takes you back to ${race.run}."
+
+        private fun countdown(race: PlayerRaceDto) {
+            message("Get ready", raceRules(race))
+            val number = CountDown(scene, "tbb-play-countdown")
+            refresh = { now -> now.remainingMs?.let(number::set) }
+        }
+
+        private fun showLastMinute(view: PlayerViewDto) {
+            val isRacing = view.phase == GamePhase.RACING
+            clockBox.className = if (isRacing) "tbb-play-minute" else ""
+            val left = view.remainingMs.takeIf { isRacing }
+            if (left == null) {
+                // A reply on its way when the minute began doesn't know about it.
+                if (isRacing && clockFor == view.asking) return
+                clockFor = null
+                clock = null
+                clockBox.clear()
+                return
+            }
+            clockFor = view.asking
+            (clock ?: GameClock(clockBox, RACE_LAST_MINUTE_MS.toInt()).also { clock = it }).set(left)
+        }
+
+        private fun racing(view: PlayerViewDto, race: PlayerRaceDto) {
+            val place = race.place
+            val question = view.question
+            val last = race.last
+            when {
+                race.isWaiting -> message("You're in the next race", "This one is in its last minute.")
+                place != null -> {
+                    scene.track(race)
+                    scene.child("div", "tbb-play-result tbb-play-right") {
+                        child("h1", "h2", if (place == 1) "You win!" else "You made it! You're ${ordinal(place)}")
+                        child("p", "mb-0", "That's ${race.toWin} right in a row. Watch the big screen for the podium.")
+                    }
+                    spoken.textContent = "You got ${race.toWin} right in a row. You're ${ordinal(place)}."
+                }
+                question == null -> Unit
+                last?.right == false && race.pauseMs > 0 -> missed(race, last) {
+                    scene.clear()
+                    asking(view, race, question, after = null)
+                }
+                else -> asking(view, race, question, after = last?.takeIf { it.right })
+            }
+        }
+
+        private fun HTMLElement.track(race: PlayerRaceDto) = StreakTrack(this, race.toWin).set(race.run, shown?.headStart ?: 0)
+
+        private fun missed(race: PlayerRaceDto, last: RaceAnswerDto, then: () -> Unit) {
+            scene.track(race)
+            scene.child("div", "tbb-play-result tbb-play-wrong") {
+                child("h1", "h2", "✗ Back to ${race.run}")
+                child("p", "mb-1", last.prompt)
+                child("p", "fs-5 mb-0") {
+                    append("The answer is ")
+                    child("strong", text = last.answer.orEmpty())
+                }
+            }
+            spoken.textContent = "Back to ${race.run}. The answer is ${last.answer.orEmpty()}."
+            val key = sceneKey
+            window.setTimeout({ if (scene.isOnPage && sceneKey == key) then() }, race.pauseMs.toInt())
+        }
+
+        /** Shows the player's own question. [after] is the one before, when it was right. */
+        private fun asking(view: PlayerViewDto, race: PlayerRaceDto, question: GameQuestionDto, after: RaceAnswerDto?) {
+            scene.track(race)
+            scene.child("div", "tbb-play-check", if (after == null) "" else "✓ Right!")
+            scene.child("div", "small text-muted", question.kind.askLine)
+            scene.child("h1", "tbb-play-prompt", question.prompt)
+            val buttons = mutableListOf<HTMLButtonElement>()
+            val choices = scene.child("div", "tbb-play-choices")
+            val status = scene.child("p", "fw-semibold mt-3") { setAttribute("role", "status") }
+            val shownAt = nowMs()
+            var isSent = false
+            var isRefused = false
+
+            fun askAgain(why: String) {
+                isSent = false
+                isRefused = false
+                buttons.forEach { it.disabled = false; it.classList.remove("tbb-chosen") }
+                status.textContent = why
+            }
+            // The minute starts over if no server was there when it should have ended, and then the race is still on.
+            refresh = { now -> if (isRefused && (now.remainingMs ?: 0) > 0) askAgain("The race is still on. Tap your answer again.") }
+
+            fun choose(index: Int) {
+                val elapsed = (nowMs() - shownAt).toLong()
+                // The second half of a double tap was meant for the question before.
+                if (isSent || elapsed < RACE_SETTLE_MS) return
+                isSent = true
+                buttons.forEachIndexed { each, button ->
+                    button.disabled = true
+                    button.classList.toggle("tbb-chosen", each == index)
+                }
+                Shell.launchForPage {
+                    try {
+                        show(untilItLands { Session.api.answerRace(seat.code, seat.key, RaceAnswerRequest(view.asking, race.number, index, elapsed)) })
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ApiException) {
+                        if (e.errorCode == "too_early") {
+                            askAgain("That was too soon. Tap it again.")
+                        } else {
+                            // The next view says that the race is over, or that they are no longer in it.
+                            isRefused = true
+                            status.textContent = "That answer came too late to count."
+                        }
+                    }
+                }
+            }
+            question.choices.forEachIndexed { index, choice ->
+                buttons += choices.child("button", "tbb-play-choice ${choiceColor(index)}") {
+                    setAttribute("type", "button")
+                    choiceMark(index)
+                    child("span", "tbb-choice-text", choice)
+                    addEventListener("click", { choose(index) })
+                } as HTMLButtonElement
+            }
+            keys.handler = { e ->
+                val index = if (e.key.length == 1) maxOf("abcde".indexOf(e.key.lowercase()), "12345".indexOf(e.key)) else -1
+                (index in question.choices.indices).also { if (it) choose(index) }
+            }
+            spoken.textContent = (if (after == null) "" else "Right. ") + "${race.run} of ${race.toWin}. ${question.kind.askLine} ${question.prompt}"
+        }
+
+        private fun noPlace(view: PlayerViewDto) =
+            if (view.race?.isWaiting == true) message("You're in the next race", "Stay here. The host will start it.")
+            else message("That's the end of the race", "You didn't get one right this time, so you have no place. Stay here for another try.")
 
         private fun finished(finish: PlayerFinishDto) {
             message("You finished ${ordinal(finish.place)}", "You got ${finish.right} of ${finish.asked} right.")
