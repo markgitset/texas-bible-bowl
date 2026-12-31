@@ -455,6 +455,7 @@ private class BigScreen(private val container: HTMLElement, private val code: St
         val waiting = scene.child("div", "tbb-race-waiting")
         var clock: GameClock? = null
         var shown = mapOf<String, Lane>()
+        fit = { news.fitText(largest = 2.8, smallest = 1.5) }
         refresh = { view ->
             val racers = view.players.filter { it.track != null }
             if (racers.map { it.id } != shown.keys.toList()) {
@@ -468,12 +469,16 @@ private class BigScreen(private val container: HTMLElement, private val code: St
             racers.forEach { shown.getValue(it.id).set(it) }
             val winners = racers.filter { it.track?.place == 1 }.map { it.name }
             val text = when {
-                winners.isNotEmpty() -> "${namesLine(winners)} ${if (winners.size == 1) "wins" else "win"}! One more minute for everyone else"
+                winners.isNotEmpty() -> "${namesLine(winners)} ${if (winners.size == 1) "wins" else "win"}! Everyone else, keep going"
                 view.remainingMs != null -> "Last minute! The longest streak wins"
                 else -> "First to ${view.settings.toWin} right in a row wins"
             }
-            if (news.textContent != text) news.textContent = text
+            val hadClock = clock != null
             view.remainingMs?.let { left -> (clock ?: GameClock(clockBox, RACE_LAST_MINUTE_MS.toInt()).also { clock = it }).set(left) }
+            if (news.textContent != text || hadClock != (clock != null)) {
+                news.textContent = text
+                fit()
+            }
             join.textContent = if (view.locked || view.remainingMs != null) "" else "Join at $address with code $code"
             val next = view.players.filter { it.track == null }.map { it.name }
             waiting.textContent = if (next.isEmpty()) "" else "In the next race: ${namesLine(next, most = 6)}"

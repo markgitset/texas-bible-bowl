@@ -282,6 +282,7 @@ object PlayScreen {
                 throw e
             } catch (e: Throwable) {
                 GameSeat.forget()
+                phone.stopKeys()
                 if (!phone.hasFinished) askCode(page, "You're no longer in that game. It may be over, or the host may have removed you.")
             }
         }
@@ -308,6 +309,8 @@ object PlayScreen {
         /** The race's last minute, which stays up from one question to the next. */
         private lateinit var clockBox: HTMLElement
         private var clock: GameClock? = null
+        /** The race that [clock] is for, by its [PlayerViewDto.asking]. */
+        private var clockFor: Int? = null
 
         var hasFinished = false
             private set
@@ -329,10 +332,15 @@ object PlayScreen {
         }
 
         private fun joinAnother() {
-            if (!hasFinished && !window.confirm("Leave this game? You won't be able to come back to ${if (shown?.race == null) "your points" else "your place in it"}.")) return
+            if (shown?.isOver != true && !hasFinished && !window.confirm("Leave this game? You won't be able to come back to ${if (shown?.race == null) "your points" else "your place in it"}.")) return
             GameSeat.forget()
             Shell.replaceParams(emptyList())
             Session.onChange() // draws this page again
+        }
+
+        /** Or whatever is drawn here next would lose what is typed into it. */
+        fun stopKeys() {
+            keys.handler = { false }
         }
 
         fun connection(isOffline: Boolean) {
@@ -345,7 +353,7 @@ object PlayScreen {
             if (shown?.let(view::isOlderThan) == true) return
             shown = view
             if (!::scene.isInitialized) build()
-            hasFinished = view.finish != null || (view.race != null && view.isOver)
+            hasFinished = view.finish != null
             top.clear()
             top.child("span", "text-truncate", view.name)
             val race = view.race
@@ -354,7 +362,7 @@ object PlayScreen {
             val lobby = if (view.phase == GamePhase.LOBBY) view.name to view.headStart else null
             val key = listOf(
                 view.phase, view.asking, view.finish, view.phase == GamePhase.ANSWER && view.result != null, lobby,
-                view.isOver, race?.number, race?.place, race?.isWaiting,
+                race != null && view.isOver, race?.number, race?.place, race?.isWaiting,
             )
             if (key != sceneKey) {
                 sceneKey = key
@@ -385,7 +393,7 @@ object PlayScreen {
                     refresh = { next.set(it.remainingMs) }
                 }
                 GamePhase.INTERRUPTED -> message("Hold on", "That question was interrupted. The host will ask it again.")
-                GamePhase.PODIUM -> if (finish != null) finished(finish) else if (view.isOver) noPlace(view) else message("Watch the big screen", "Here come the winners.")
+                GamePhase.PODIUM -> if (finish != null) finished(finish) else if (view.race != null && view.isOver) noPlace(view) else message("Watch the big screen", "Here come the winners.")
             }
         }
 
@@ -502,16 +510,18 @@ object PlayScreen {
         }
 
         private fun showLastMinute(view: PlayerViewDto) {
-            val isAnswering = view.phase == GamePhase.RACING && view.race?.place == null
-            clockBox.className = if (isAnswering) "tbb-play-minute" else ""
-            val left = view.remainingMs.takeIf { isAnswering }
+            val isRacing = view.phase == GamePhase.RACING
+            clockBox.className = if (isRacing) "tbb-play-minute" else ""
+            val left = view.remainingMs.takeIf { isRacing }
             if (left == null) {
                 // A reply on its way when the minute began doesn't know about it.
-                if (isAnswering && clock != null) return
+                if (isRacing && clockFor == view.asking) return
+                clockFor = null
                 clock = null
                 clockBox.clear()
                 return
             }
+            clockFor = view.asking
             (clock ?: GameClock(clockBox, RACE_LAST_MINUTE_MS.toInt()).also { clock = it }).set(left)
         }
 
@@ -566,6 +576,16 @@ object PlayScreen {
             val status = scene.child("p", "fw-semibold mt-3") { setAttribute("role", "status") }
             val shownAt = nowMs()
             var isSent = false
+            var isRefused = false
+
+            fun askAgain(why: String) {
+                isSent = false
+                isRefused = false
+                buttons.forEach { it.disabled = false; it.classList.remove("tbb-chosen") }
+                status.textContent = why
+            }
+            // The minute starts over if no server was there when it should have ended, and then the race is still on.
+            refresh = { now -> if (isRefused && (now.remainingMs ?: 0) > 0) askAgain("The race is still on. Tap your answer again.") }
 
             fun choose(index: Int) {
                 val elapsed = (nowMs() - shownAt).toLong()
@@ -583,11 +603,10 @@ object PlayScreen {
                         throw e
                     } catch (e: ApiException) {
                         if (e.errorCode == "too_early") {
-                            isSent = false
-                            buttons.forEach { it.disabled = false; it.classList.remove("tbb-chosen") }
-                            status.textContent = "That was too soon. Tap it again."
+                            askAgain("That was too soon. Tap it again.")
                         } else {
                             // The next view says that the race is over, or that they are no longer in it.
+                            isRefused = true
                             status.textContent = "That answer came too late to count."
                         }
                     }
