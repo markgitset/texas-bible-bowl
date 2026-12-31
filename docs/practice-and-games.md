@@ -38,10 +38,11 @@ second site and login to maintain).
 1. **People, memory, daily review, Progress, and solo Find the Verse.** Section 5 onward.
 2. **Live classic game and coach's corner.** A shared screen plus phones, up to 30 players, joined with a
    code. Speed is a small bonus the host can turn off. Built in two halves, each with its own design: the
-   [live game](live-game.md), then the coach's corner.
+   [live game](live-game.md), then the coach's corner. The races in stage 4 come between them, because they replace
+   something Mark makes by hand every week.
 3. **Match and Put in Order.** Put in Order uses headings and events, to learn the flow of the book.
-4. **Head-to-head races,** one-on-one or teams, each at their own pace, first to 10 right. A missed question
-   comes back before you can finish. Includes a Find the Verse race with paper Bibles.
+4. **Head-to-head races,** everyone at once, each at their own pace, first to 10 right in a row. [Designed
+   here](race.md). A Find the Verse race with paper Bibles comes later.
 5. **Stealing game.** Only a right answer earns a chest or a steal, games are timed, and nobody can be
    wiped out.
 6. **Mock tests,** in the real round formats.
@@ -54,7 +55,8 @@ second site and login to maintain).
 - **Games feed memory.** What a signed-in player misses goes into their own review. Nothing is saved for
   guests.
 - **Congregations, not separate groups.†** A parent links a child to a congregation with a code, without
-  registering for the event.
+  registering for the event. It is one code for the whole group, shared by all of its coaches, so a new coach or a
+  substitute doesn't mean joining again.
 - **Several coaches per congregation,** so a substitute can host. Already possible, but only an administrator
   can add one today. A coach will be able to add and remove others.
 - **Coach questions** are usable by their congregation at once, and also join the site-wide approval queue.
